@@ -1,13 +1,18 @@
-"""Database connection: engine creation, table creation and sessions."""
+"""Database connection: engine creation, table creation, sessions and health check."""
 
+import logging
 from collections.abc import Iterator
 
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, SQLModel, create_engine
 
 # Imported so SQLModel registers the User and Message tables before
 # create_all() runs; without this import no tables would be created.
-from app import models  # noqa: F401
+from app import models  # pylint: disable=unused-import
 from app.config_loader import settings
+
+logger = logging.getLogger(__name__)
 
 engine = create_engine(
     settings["database"]["url"],
@@ -40,3 +45,21 @@ def get_session() -> Iterator[Session]:
     """
     with Session(engine) as session:
         yield session
+
+
+def is_database_connected() -> bool:
+    """Check that the database answers a trivial query.
+
+    Returns:
+        bool: True if the query ``SELECT 1`` runs, False if the database
+        cannot be reached.
+    """
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return True
+    except SQLAlchemyError:
+        # Only database errors are caught: a health check must report the
+        # problem instead of crashing, while unexpected bugs still surface.
+        logger.exception("Database health check failed")
+        return False
