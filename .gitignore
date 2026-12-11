@@ -1,0 +1,19 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environment
+.venv/
+venv/
+
+# Secrets: never commit real credentials
+.env
+
+# SQLite database created at runtime
+database.db
+
+# Editor and tooling folders
+.vscode/
+.idea/
+.atl/

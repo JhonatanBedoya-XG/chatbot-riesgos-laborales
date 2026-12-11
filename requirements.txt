@@ -1,0 +1,17 @@
+# Web framework and ASGI server
+fastapi==0.167.0
+uvicorn==0.56.0
+
+# Database (SQLModel is built on top of SQLAlchemy)
+sqlmodel==0.0.50
+SQLAlchemy==2.1.10
+
+# External services and configuration
+openai==3.66.0
+PyYAML==6.0.4
+python-dotenv==1.2.4
+
+# Testing and static type checking
+pytest==9.2.0
+httpx==0.29.0
+pyright==1.1.414
