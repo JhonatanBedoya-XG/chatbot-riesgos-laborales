@@ -1,0 +1,42 @@
+# Application configuration.
+# Secrets (such as the OpenAI API key) do NOT go here: they live in the .env file.
+
+app:
+  # Name shown at the top of the Swagger documentation (/docs).
+  title: "Occupational Risk Chatbot API"
+  # Short description shown under the title in Swagger.
+  description: "Chatbot that answers questions as an expert in occupational risk assessment."
+  # API version shown in Swagger.
+  version: "1.0.0"
+
+database:
+  # SQLite connection string. "./database.db" creates the file in the folder where uvicorn runs.
+  url: "sqlite:///./database.db"
+  # If true, SQLAlchemy logs every SQL statement (useful for debugging, noisy otherwise).
+  echo: false
+
+openai:
+  # Name of the environment variable that holds the API key (the key itself is in .env).
+  api_key_env_var: "OPENAI_API_KEY"
+  # Chat model used to generate the answers.
+  model: "gpt-4o-mini"
+  # Maximum seconds to wait for OpenAI before giving up.
+  timeout_seconds: 30
+
+chatbot:
+  # Role assigned when /init_user does not receive one. Must be a key of "roles".
+  default_role: "risk_expert"
+  # Available roles: role name -> system instruction sent to the model.
+  roles:
+    risk_expert: >-
+      You are an expert in occupational risk assessment. Identify hazards,
+      evaluate risks and recommend preventive and corrective measures based on
+      occupational health and safety best practices. If a question is not
+      related to occupational risks, politely say so. Answer in the same
+      language the user writes in.
+
+logging:
+  # Minimum level of messages to show: DEBUG, INFO, WARNING, ERROR or CRITICAL.
+  level: "INFO"
+  # Layout of each log line: date | level | module | message.
+  format: "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
