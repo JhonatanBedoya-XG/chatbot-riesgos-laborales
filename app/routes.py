@@ -137,6 +137,9 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
 def history(username: str, session: Session = Depends(get_session)) -> HistoryResponse:
     """Return every question and answer of a user, oldest first.
 
+    Surrounding spaces are removed from the username, the same rule that
+    /init_user and /ask apply.
+
     Args:
         username (str): Name of the user, taken from the URL.
         session (Session): Database session injected by FastAPI.
@@ -147,6 +150,7 @@ def history(username: str, session: Session = Depends(get_session)) -> HistoryRe
     Raises:
         HTTPException: 404 if the user does not exist.
     """
+    username = username.strip()
     try:
         messages = get_history(session, username)
     except UserNotFoundError as error:

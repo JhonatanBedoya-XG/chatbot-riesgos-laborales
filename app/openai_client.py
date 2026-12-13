@@ -60,7 +60,9 @@ def get_chatbot_answer(system_prompt: str, question: str) -> str:
             "El servicio del chatbot no está disponible en este momento"
         ) from error
 
-    if not completion.choices or not completion.choices[0].message.content:
+    answer = completion.choices[0].message.content if completion.choices else None
+    # An answer made only of spaces is as useless as no answer at all.
+    if not answer or not answer.strip():
         raise ChatbotServiceError("El chatbot devolvió una respuesta vacía")
 
-    return completion.choices[0].message.content
+    return answer

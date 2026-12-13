@@ -77,6 +77,24 @@ def test_empty_openai_answer_raises_chatbot_error(monkeypatch: pytest.MonkeyPatc
         get_chatbot_answer("You are an expert.", "Hello")
 
 
+@pytest.mark.parametrize("content", [None, "", "   "])
+def test_blank_message_content_raises_chatbot_error(
+    monkeypatch: pytest.MonkeyPatch, content: Optional[str]
+) -> None:
+    """A choice whose text is missing, empty or only spaces is an empty answer."""
+
+    def blank_create(**kwargs: object) -> object:
+        """Simulate a response whose message has no usable text."""
+        message = SimpleNamespace(content=content)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.openai_client.OpenAI", build_fake_client(blank_create))
+
+    with pytest.raises(ChatbotServiceError, match="vacía"):
+        get_chatbot_answer("You are an expert.", "Hello")
+
+
 def test_successful_answer_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
     """The text of the first choice is returned as the answer."""
 

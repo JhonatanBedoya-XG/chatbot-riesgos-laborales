@@ -212,17 +212,27 @@ def test_ask_returns_500_and_saves_nothing_when_database_fails(
 ) -> None:
     """If saving fails after OpenAI answered, the API answers 500 and rolls back."""
     client.post("/init_user", json={"username": "ana"})
+    rollback_calls: list[bool] = []
+    real_rollback = Session.rollback
 
     def failing_commit(self: Session) -> None:
-        """Simulate a database that cannot write."""
-        raise OperationalError("INSERT", {}, Exception("database is locked"))
+        """Simulate a database that accepts the insert but fails to commit it."""
+        self.flush()
+        raise OperationalError("COMMIT", {}, Exception("database is locked"))
+
+    def recording_rollback(self: Session) -> None:
+        """Remember that the service rolled back, then really roll back."""
+        rollback_calls.append(True)
+        real_rollback(self)
 
     monkeypatch.setattr(Session, "commit", failing_commit)
+    monkeypatch.setattr(Session, "rollback", recording_rollback)
     response = client.post("/ask", json={"username": "ana", "message": "Hello"})
     monkeypatch.undo()
 
     assert response.status_code == 500
     assert "guardar" in response.json()["detail"]
+    assert rollback_calls == [True]
     assert client.get("/history/ana").json()["messages"] == []
 
 
@@ -245,6 +255,17 @@ def test_ask_returns_502_and_saves_nothing_when_openai_fails(
 
 
 # ---------- /history/{username} ----------
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_history_ignores_spaces_around_username(client: TestClient) -> None:
+    """The history of ' ana ' is the history of 'ana', as in the other endpoints."""
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.get("/history/%20ana%20")
+
+    assert response.status_code == 200
+    assert response.json()["username"] == "ana"
 
 
 def test_history_is_empty_for_new_user(client: TestClient) -> None:
