@@ -65,7 +65,7 @@ def test_empty_openai_answer_raises_chatbot_error(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr("app.openai_client.OpenAI", build_fake_client(empty_create))
 
-    with pytest.raises(ChatbotServiceError, match="empty"):
+    with pytest.raises(ChatbotServiceError, match="vacía"):
         get_chatbot_answer("You are an expert.", "Hello")
 
 

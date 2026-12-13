@@ -32,10 +32,15 @@ router = APIRouter()
     "/init_user",
     response_model=InitUserResponse,
     status_code=status.HTTP_201_CREATED,
-    tags=["Users"],
+    tags=["Usuarios"],
+    summary="Crear un usuario",
+    description=(
+        "Crea un usuario y le asigna el rol del chatbot con el que va a conversar. "
+        "Si no se envía un rol, se usa el rol por defecto de config.yaml."
+    ),
     responses={
-        400: {"description": "The role does not exist"},
-        409: {"description": "The username is already taken"},
+        400: {"description": "El rol no existe"},
+        409: {"description": "El nombre de usuario ya está en uso"},
     },
 )
 def init_user(
@@ -63,7 +68,7 @@ def init_user(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
 
     return InitUserResponse(
-        message="User created successfully", username=user.username, role=user.role
+        message="Usuario creado correctamente", username=user.username, role=user.role
     )
 
 
@@ -71,10 +76,15 @@ def init_user(
     "/ask",
     response_model=AskResponse,
     tags=["Chatbot"],
+    summary="Hacer una pregunta al chatbot",
+    description=(
+        "Envía la pregunta al chatbot con el rol asignado al usuario y guarda "
+        "la pregunta y la respuesta en su historial."
+    ),
     responses={
-        404: {"description": "The user does not exist"},
-        500: {"description": "The user's role is no longer configured"},
-        502: {"description": "OpenAI could not answer"},
+        404: {"description": "El usuario no existe"},
+        500: {"description": "El rol del usuario ya no está configurado"},
+        502: {"description": "OpenAI no pudo responder"},
     },
 )
 def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResponse:
@@ -113,7 +123,12 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
     "/history/{username}",
     response_model=HistoryResponse,
     tags=["Chatbot"],
-    responses={404: {"description": "The user does not exist"}},
+    summary="Consultar el historial de un usuario",
+    description=(
+        "Devuelve todas las preguntas y respuestas del usuario, "
+        "de la más antigua a la más reciente."
+    ),
+    responses={404: {"description": "El usuario no existe"}},
 )
 def history(username: str, session: Session = Depends(get_session)) -> HistoryResponse:
     """Return every question and answer of a user, oldest first.
@@ -139,7 +154,16 @@ def history(username: str, session: Session = Depends(get_session)) -> HistoryRe
     return HistoryResponse(username=username, messages=items)
 
 
-@router.get("/health", response_model=HealthResponse, tags=["Health"])
+@router.get(
+    "/health",
+    response_model=HealthResponse,
+    tags=["Salud"],
+    summary="Estado del servicio",
+    description=(
+        "Indica si el servicio está funcionando y si la base de datos responde. "
+        "Devuelve 200 si todo funciona y 503 si la base de datos no está disponible."
+    ),
+)
 def health(response: Response) -> HealthResponse:
     """Report whether the service is running and the database is reachable.
 

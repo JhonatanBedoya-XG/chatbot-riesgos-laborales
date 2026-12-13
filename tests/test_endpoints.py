@@ -129,7 +129,7 @@ def test_ask_returns_502_and_saves_nothing_when_openai_fails(
 
     def failing_answer(system_prompt: str, question: str) -> str:
         """Simulate an OpenAI failure."""
-        raise ChatbotServiceError("The chatbot service is not available right now")
+        raise ChatbotServiceError("El servicio del chatbot no está disponible en este momento")
 
     monkeypatch.setattr("app.services.get_chatbot_answer", failing_answer)
     client.post("/init_user", json={"username": "ana"})

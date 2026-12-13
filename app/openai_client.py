@@ -36,7 +36,7 @@ def get_chatbot_answer(system_prompt: str, question: str) -> str:
     openai_settings = settings["openai"]
     api_key = os.getenv(openai_settings["api_key_env_var"])
     if not api_key:
-        raise ChatbotServiceError("The OpenAI API key is not configured")
+        raise ChatbotServiceError("La API key de OpenAI no está configurada")
 
     client = OpenAI(
         api_key=api_key,
@@ -56,9 +56,11 @@ def get_chatbot_answer(system_prompt: str, question: str) -> str:
         # OpenAIError covers authentication, rate limit, timeout and
         # connection problems; the details go to the log, not to the client.
         logger.error("OpenAI request failed: %s", error)
-        raise ChatbotServiceError("The chatbot service is not available right now") from error
+        raise ChatbotServiceError(
+            "El servicio del chatbot no está disponible en este momento"
+        ) from error
 
     if not completion.choices or not completion.choices[0].message.content:
-        raise ChatbotServiceError("The chatbot returned an empty answer")
+        raise ChatbotServiceError("El chatbot devolvió una respuesta vacía")
 
     return completion.choices[0].message.content

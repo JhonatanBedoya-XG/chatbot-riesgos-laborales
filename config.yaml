@@ -3,9 +3,9 @@
 
 app:
   # Name shown at the top of the Swagger documentation (/docs).
-  title: "Occupational Risk Chatbot API"
+  title: "API Chatbot de Riesgos Laborales"
   # Short description shown under the title in Swagger.
-  description: "Chatbot that answers questions as an expert in occupational risk assessment."
+  description: "Chatbot que responde preguntas como experto en evaluación de riesgos laborales."
   # API version shown in Swagger.
   version: "1.0.0"
 
