@@ -11,8 +11,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
+from app import database
 from app.database import get_session
-from app.main import app
+
+# app.main runs init_db() when it is imported. Pointing the module engine to an
+# in-memory database first keeps the tests from creating or opening the real
+# database.db file. This must happen before app.main is imported.
+database.engine = create_engine(
+    "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+)
+
+from app.main import app  # pylint: disable=wrong-import-position  # noqa: E402
 
 
 @pytest.fixture

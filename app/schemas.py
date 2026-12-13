@@ -6,7 +6,7 @@ separate from the database tables in models.py on purpose: the API contract
 can change without changing the tables, and vice versa.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config_loader import settings
 
@@ -48,6 +48,10 @@ class AskRequest(BaseModel):
         username (str): Name of an existing user.
         message (str): Question for the chatbot (1-2000 characters).
     """
+
+    # Leading and trailing spaces are removed before validation, so a
+    # message made only of spaces fails min_length and returns 422.
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     username: str = Field(min_length=1, max_length=50, pattern=USERNAME_PATTERN)
     message: str = Field(min_length=1, max_length=2000)

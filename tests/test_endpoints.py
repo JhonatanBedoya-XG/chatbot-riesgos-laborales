@@ -1,9 +1,13 @@
 """Tests of the four API endpoints, through HTTP requests to the app."""
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.config_loader import settings
+from app.database import is_database_connected
 from app.exceptions import ChatbotServiceError
 
 
@@ -28,6 +32,20 @@ def test_health_reports_503_when_database_is_down(
 
     assert response.status_code == 503
     assert response.json() == {"status": "error", "database": "disconnected"}
+
+
+def test_database_check_returns_false_when_connection_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A database error is caught and reported as False instead of crashing."""
+
+    def failing_connect() -> None:
+        """Simulate a database that cannot be reached."""
+        raise OperationalError("SELECT 1", {}, Exception("database is down"))
+
+    monkeypatch.setattr("app.database.engine", SimpleNamespace(connect=failing_connect))
+
+    assert is_database_connected() is False
 
 
 # ---------- /init_user ----------
@@ -120,6 +138,17 @@ def test_ask_rejects_unknown_user(client: TestClient) -> None:
     response = client.post("/ask", json={"username": "nobody", "message": "Hello"})
 
     assert response.status_code == 404
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_ask_rejects_whitespace_only_question(client: TestClient) -> None:
+    """A question made only of spaces returns 422 and is never saved."""
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.post("/ask", json={"username": "ana", "message": "    "})
+
+    assert response.status_code == 422
+    assert client.get("/history/ana").json()["messages"] == []
 
 
 def test_ask_returns_502_and_saves_nothing_when_openai_fails(
