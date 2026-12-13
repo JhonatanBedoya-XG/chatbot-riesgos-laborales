@@ -10,10 +10,30 @@ import logging
 from sqlmodel import Session, select
 
 from app.config_loader import settings
-from app.exceptions import InvalidRoleError, UserAlreadyExistsError
-from app.models import User
+from app.exceptions import InvalidRoleError, UserAlreadyExistsError, UserNotFoundError
+from app.models import Message, User
+from app.openai_client import get_chatbot_answer
 
 logger = logging.getLogger(__name__)
+
+
+def get_user(session: Session, username: str) -> User:
+    """Find a user by username.
+
+    Args:
+        session (Session): Open database session.
+        username (str): Name of the user to find.
+
+    Returns:
+        User: The user stored in the database.
+
+    Raises:
+        UserNotFoundError: If no user has that username.
+    """
+    user = session.exec(select(User).where(User.username == username)).first()
+    if user is None:
+        raise UserNotFoundError(f"User '{username}' does not exist. Create it first with /init_user")
+    return user
 
 
 def create_user(session: Session, username: str, role: str) -> User:
@@ -49,3 +69,35 @@ def create_user(session: Session, username: str, role: str) -> User:
 
     logger.info("User '%s' created with role '%s'", username, role)
     return user
+
+
+def ask_chatbot(session: Session, username: str, question: str) -> Message:
+    """Ask the chatbot a question with the user's role and save the exchange.
+
+    The answer is saved only if OpenAI responds, so the history never
+    contains questions without an answer.
+
+    Args:
+        session (Session): Open database session.
+        username (str): Name of the user asking; must already exist.
+        question (str): Text the user wants to ask.
+
+    Returns:
+        Message: The saved question and answer.
+
+    Raises:
+        UserNotFoundError: If the user does not exist.
+        ChatbotServiceError: If the answer cannot be obtained from OpenAI.
+    """
+    user = get_user(session, username)
+    system_prompt = settings["chatbot"]["roles"][user.role]
+
+    answer = get_chatbot_answer(system_prompt, question)
+
+    message = Message(username=username, question=question, response=answer)
+    session.add(message)
+    session.commit()
+    session.refresh(message)
+
+    logger.info("Question from '%s' answered and saved", username)
+    return message

@@ -11,3 +11,11 @@ class InvalidRoleError(Exception):
 
 class UserAlreadyExistsError(Exception):
     """Raised when trying to create a user whose username is already taken."""
+
+
+class UserNotFoundError(Exception):
+    """Raised when a username does not exist in the database."""
+
+
+class ChatbotServiceError(Exception):
+    """Raised when the answer cannot be obtained from OpenAI."""

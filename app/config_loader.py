@@ -1,14 +1,16 @@
-"""Load the application configuration from the config.yaml file.
+"""Load the application configuration from config.yaml and the .env file.
 
 The YAML file is read once, when this module is first imported, and the
 result is exposed as the ``settings`` dictionary so every module shares the
-same configuration.
+same configuration. Secrets are not in the YAML: they are loaded from the
+.env file into environment variables.
 """
 
 from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import load_dotenv
 
 # config.yaml lives in the project root, one folder above this file (app/).
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
@@ -40,5 +42,9 @@ def load_config(config_path: Path) -> dict[str, Any]:
 
     return config
 
+
+# Copies the variables of .env (if the file exists) into os.environ.
+# Variables already defined in the system are not overwritten.
+load_dotenv()
 
 settings = load_config(CONFIG_PATH)

@@ -8,9 +8,20 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlmodel import Session
 
 from app.database import get_session, is_database_connected
-from app.exceptions import InvalidRoleError, UserAlreadyExistsError
-from app.schemas import HealthResponse, InitUserRequest, InitUserResponse
-from app.services import create_user
+from app.exceptions import (
+    ChatbotServiceError,
+    InvalidRoleError,
+    UserAlreadyExistsError,
+    UserNotFoundError,
+)
+from app.schemas import (
+    AskRequest,
+    AskResponse,
+    HealthResponse,
+    InitUserRequest,
+    InitUserResponse,
+)
+from app.services import ask_chatbot, create_user
 
 router = APIRouter()
 
@@ -51,6 +62,43 @@ def init_user(
 
     return InitUserResponse(
         message="User created successfully", username=user.username, role=user.role
+    )
+
+
+@router.post(
+    "/ask",
+    response_model=AskResponse,
+    tags=["Chatbot"],
+    responses={
+        404: {"description": "The user does not exist"},
+        502: {"description": "OpenAI could not answer"},
+    },
+)
+def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResponse:
+    """Send a question to the chatbot and return its answer.
+
+    The chatbot answers with the role assigned to the user, and the question
+    and answer are saved in the user's history.
+
+    Args:
+        request (AskRequest): Username and question.
+        session (Session): Database session injected by FastAPI.
+
+    Returns:
+        AskResponse: The question and the chatbot answer.
+
+    Raises:
+        HTTPException: 404 if the user does not exist, 502 if OpenAI fails.
+    """
+    try:
+        message = ask_chatbot(session, request.username, request.message)
+    except UserNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    except ChatbotServiceError as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error))
+
+    return AskResponse(
+        username=message.username, question=message.question, response=message.response
     )
 
 
