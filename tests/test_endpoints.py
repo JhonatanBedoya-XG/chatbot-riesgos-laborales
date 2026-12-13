@@ -1,0 +1,129 @@
+"""Tests of the four API endpoints, through HTTP requests to the app."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.exceptions import ChatbotServiceError
+
+
+# ---------- /health ----------
+
+
+def test_health_reports_ok_when_database_is_reachable(client: TestClient) -> None:
+    """The health check answers 200 and 'connected' when the database works."""
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "connected"}
+
+
+def test_health_reports_503_when_database_is_down(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The health check answers 503 and 'disconnected' when the database fails."""
+    monkeypatch.setattr("app.routes.is_database_connected", lambda: False)
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "error", "database": "disconnected"}
+
+
+# ---------- /init_user ----------
+
+
+def test_init_user_creates_user_with_default_role(client: TestClient) -> None:
+    """A new user without a role gets the default role from config.yaml."""
+    response = client.post("/init_user", json={"username": "ana"})
+
+    assert response.status_code == 201
+    assert response.json()["username"] == "ana"
+    assert response.json()["role"] == "risk_expert"
+
+
+def test_init_user_rejects_duplicate_username(client: TestClient) -> None:
+    """Creating the same user twice returns 409 Conflict."""
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.post("/init_user", json={"username": "ana"})
+
+    assert response.status_code == 409
+
+
+def test_init_user_rejects_unknown_role(client: TestClient) -> None:
+    """A role that is not in config.yaml returns 400 Bad Request."""
+    response = client.post("/init_user", json={"username": "ana", "role": "chef"})
+
+    assert response.status_code == 400
+    assert "chef" in response.json()["detail"]
+
+
+def test_init_user_rejects_invalid_username(client: TestClient) -> None:
+    """A username with spaces fails validation and returns 422."""
+    response = client.post("/init_user", json={"username": "ana maria"})
+
+    assert response.status_code == 422
+
+
+# ---------- /ask ----------
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_ask_returns_answer_and_saves_it_in_history(client: TestClient) -> None:
+    """A question returns the chatbot answer and is stored in the history."""
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.post("/ask", json={"username": "ana", "message": "Is a helmet needed?"})
+
+    assert response.status_code == 200
+    assert response.json()["response"] == "Fake answer to: Is a helmet needed?"
+    history = client.get("/history/ana").json()
+    assert history["messages"] == [
+        {"question": "Is a helmet needed?", "response": "Fake answer to: Is a helmet needed?"}
+    ]
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_ask_rejects_unknown_user(client: TestClient) -> None:
+    """Asking with a user that was never created returns 404."""
+    response = client.post("/ask", json={"username": "nobody", "message": "Hello"})
+
+    assert response.status_code == 404
+
+
+def test_ask_returns_502_and_saves_nothing_when_openai_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If OpenAI fails, the API answers 502 and the history stays empty."""
+
+    def failing_answer(system_prompt: str, question: str) -> str:
+        """Simulate an OpenAI failure."""
+        raise ChatbotServiceError("The chatbot service is not available right now")
+
+    monkeypatch.setattr("app.services.get_chatbot_answer", failing_answer)
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.post("/ask", json={"username": "ana", "message": "Hello"})
+
+    assert response.status_code == 502
+    assert client.get("/history/ana").json()["messages"] == []
+
+
+# ---------- /history/{username} ----------
+
+
+def test_history_is_empty_for_new_user(client: TestClient) -> None:
+    """A user who never asked anything has an empty history."""
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.get("/history/ana")
+
+    assert response.status_code == 200
+    assert response.json() == {"username": "ana", "messages": []}
+
+
+def test_history_rejects_unknown_user(client: TestClient) -> None:
+    """Requesting the history of a user that does not exist returns 404."""
+    response = client.get("/history/nobody")
+
+    assert response.status_code == 404
