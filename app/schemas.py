@@ -67,6 +67,30 @@ class AskResponse(BaseModel):
     response: str
 
 
+class HistoryItem(BaseModel):
+    """One question-answer pair of the history.
+
+    Attributes:
+        question (str): The question the user asked.
+        response (str): The chatbot answer.
+    """
+
+    question: str
+    response: str
+
+
+class HistoryResponse(BaseModel):
+    """Full conversation history of a user.
+
+    Attributes:
+        username (str): Name of the user.
+        messages (list[HistoryItem]): Question-answer pairs, oldest first.
+    """
+
+    username: str
+    messages: list[HistoryItem]
+
+
 class HealthResponse(BaseModel):
     """Status of the service and its database connection.
 

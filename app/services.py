@@ -8,7 +8,7 @@ app.exceptions.
 import logging
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.config_loader import settings
 from app.exceptions import InvalidRoleError, UserAlreadyExistsError, UserNotFoundError
@@ -33,7 +33,9 @@ def get_user(session: Session, username: str) -> User:
     """
     user = session.exec(select(User).where(User.username == username)).first()
     if user is None:
-        raise UserNotFoundError(f"User '{username}' does not exist. Create it first with /init_user")
+        raise UserNotFoundError(
+            f"User '{username}' does not exist. Create it first with /init_user"
+        )
     return user
 
 
@@ -114,3 +116,23 @@ def ask_chatbot(session: Session, username: str, question: str) -> Message:
 
     logger.info("Question from '%s' answered and saved", username)
     return message
+
+
+def get_history(session: Session, username: str) -> list[Message]:
+    """Return every question and answer of a user, oldest first.
+
+    Args:
+        session (Session): Open database session.
+        username (str): Name of the user; must already exist.
+
+    Returns:
+        list[Message]: The user's messages; empty if they never asked anything.
+
+    Raises:
+        UserNotFoundError: If the user does not exist.
+    """
+    # Checked first so an unknown user gets 404 instead of an empty history.
+    get_user(session, username)
+
+    statement = select(Message).where(Message.username == username).order_by(col(Message.id))
+    return list(session.exec(statement).all())

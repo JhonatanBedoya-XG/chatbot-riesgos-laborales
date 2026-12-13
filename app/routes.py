@@ -18,10 +18,12 @@ from app.schemas import (
     AskRequest,
     AskResponse,
     HealthResponse,
+    HistoryItem,
+    HistoryResponse,
     InitUserRequest,
     InitUserResponse,
 )
-from app.services import ask_chatbot, create_user
+from app.services import ask_chatbot, create_user, get_history
 
 router = APIRouter()
 
@@ -105,6 +107,36 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
     return AskResponse(
         username=message.username, question=message.question, response=message.response
     )
+
+
+@router.get(
+    "/history/{username}",
+    response_model=HistoryResponse,
+    tags=["Chatbot"],
+    responses={404: {"description": "The user does not exist"}},
+)
+def history(username: str, session: Session = Depends(get_session)) -> HistoryResponse:
+    """Return every question and answer of a user, oldest first.
+
+    Args:
+        username (str): Name of the user, taken from the URL.
+        session (Session): Database session injected by FastAPI.
+
+    Returns:
+        HistoryResponse: The user's question-answer pairs.
+
+    Raises:
+        HTTPException: 404 if the user does not exist.
+    """
+    try:
+        messages = get_history(session, username)
+    except UserNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+
+    items = [
+        HistoryItem(question=message.question, response=message.response) for message in messages
+    ]
+    return HistoryResponse(username=username, messages=items)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["Health"])
