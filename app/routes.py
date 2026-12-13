@@ -11,6 +11,7 @@ from app.database import get_session, is_database_connected
 from app.exceptions import (
     ChatbotServiceError,
     InvalidRoleError,
+    StorageError,
     UserAlreadyExistsError,
     UserNotFoundError,
 )
@@ -83,7 +84,7 @@ def init_user(
     ),
     responses={
         404: {"description": "El usuario no existe"},
-        500: {"description": "El rol del usuario ya no está configurado"},
+        500: {"description": "El rol del usuario ya no está configurado o no se pudo guardar"},
         502: {"description": "OpenAI no pudo responder"},
     },
 )
@@ -102,7 +103,8 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
 
     Raises:
         HTTPException: 404 if the user does not exist, 500 if the user's
-            role is no longer configured, 502 if OpenAI fails.
+            role is no longer configured or the exchange cannot be saved,
+            502 if OpenAI fails.
     """
     try:
         message = ask_chatbot(session, request.username, request.message)
@@ -113,6 +115,8 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
     except ChatbotServiceError as error:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error))
+    except StorageError as error:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
 
     return AskResponse(
         username=message.username, question=message.question, response=message.response

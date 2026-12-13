@@ -49,7 +49,7 @@ Para añadir un rol nuevo, agrega una entrada en `chatbot.roles` de `config.yaml
 ## Pruebas y calidad
 
 ```bash
-python -m pytest -v      # 23 pruebas; usan una BD en memoria y un OpenAI simulado
+python -m pytest -v      # 27 pruebas; usan una BD en memoria y un OpenAI simulado
 pyright                  # verificación estática de tipos (configurada en pyrightconfig.json)
 ```
 

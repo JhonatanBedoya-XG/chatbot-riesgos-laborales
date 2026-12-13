@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
+from sqlmodel import Session
 
 from app.config_loader import settings
 from app.database import is_database_connected
@@ -100,6 +101,21 @@ def test_init_user_rejects_invalid_username(client: TestClient) -> None:
     assert response.status_code == 422
 
 
+def test_init_user_rejects_username_longer_than_50(client: TestClient) -> None:
+    """50 characters is the limit; one more returns 422."""
+    assert client.post("/init_user", json={"username": "a" * 50}).status_code == 201
+    assert client.post("/init_user", json={"username": "b" * 51}).status_code == 422
+
+
+def test_surrounding_spaces_in_username_are_ignored(client: TestClient) -> None:
+    """' ana ' is the same user as 'ana' in /init_user and /ask."""
+    response = client.post("/init_user", json={"username": " ana "})
+
+    assert response.status_code == 201
+    assert response.json()["username"] == "ana"
+    assert client.post("/init_user", json={"username": "ana"}).status_code == 409
+
+
 # ---------- /ask ----------
 
 
@@ -148,6 +164,38 @@ def test_ask_rejects_whitespace_only_question(client: TestClient) -> None:
     response = client.post("/ask", json={"username": "ana", "message": "    "})
 
     assert response.status_code == 422
+    assert client.get("/history/ana").json()["messages"] == []
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_ask_rejects_message_longer_than_2000(client: TestClient) -> None:
+    """2000 characters is the limit; one more returns 422."""
+    client.post("/init_user", json={"username": "ana"})
+
+    ok = client.post("/ask", json={"username": "ana", "message": "a" * 2000})
+    too_long = client.post("/ask", json={"username": "ana", "message": "a" * 2001})
+
+    assert ok.status_code == 200
+    assert too_long.status_code == 422
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_ask_returns_500_and_saves_nothing_when_database_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If saving fails after OpenAI answered, the API answers 500 and rolls back."""
+    client.post("/init_user", json={"username": "ana"})
+
+    def failing_commit(self: Session) -> None:
+        """Simulate a database that cannot write."""
+        raise OperationalError("INSERT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    response = client.post("/ask", json={"username": "ana", "message": "Hello"})
+    monkeypatch.undo()
+
+    assert response.status_code == 500
+    assert "guardar" in response.json()["detail"]
     assert client.get("/history/ana").json()["messages"] == []
 
 

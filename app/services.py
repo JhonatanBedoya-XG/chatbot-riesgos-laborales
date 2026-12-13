@@ -8,11 +8,16 @@ app.exceptions.
 import logging
 from typing import Optional
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlmodel import Session, col, select
 
 from app.config_loader import settings
-from app.exceptions import InvalidRoleError, UserAlreadyExistsError, UserNotFoundError
+from app.exceptions import (
+    InvalidRoleError,
+    StorageError,
+    UserAlreadyExistsError,
+    UserNotFoundError,
+)
 from app.models import Message, User
 from app.openai_client import get_chatbot_answer
 
@@ -111,6 +116,7 @@ def ask_chatbot(session: Session, username: str, question: str) -> Message:
         UserNotFoundError: If the user does not exist.
         InvalidRoleError: If the user's role was removed from config.yaml.
         ChatbotServiceError: If the answer cannot be obtained from OpenAI.
+        StorageError: If the exchange cannot be saved in the database.
     """
     user = get_user(session, username)
 
@@ -126,8 +132,15 @@ def ask_chatbot(session: Session, username: str, question: str) -> Message:
 
     message = Message(username=username, question=question, response=answer)
     session.add(message)
-    session.commit()
-    session.refresh(message)
+    try:
+        session.commit()
+        session.refresh(message)
+    except SQLAlchemyError as error:
+        # OpenAI already answered, but the database failed: undo the pending
+        # change and report a clear error instead of an unexpected crash.
+        session.rollback()
+        logger.exception("Could not save the answer for '%s'", username)
+        raise StorageError("No se pudo guardar la respuesta en el historial") from error
 
     logger.info("Question from '%s' answered and saved", username)
     return message

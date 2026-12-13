@@ -23,6 +23,10 @@ class InitUserRequest(BaseModel):
         role (str): Chatbot role; defaults to the one set in config.yaml.
     """
 
+    # Same rule as AskRequest: surrounding spaces are removed before
+    # validation, so " ana " is stored and found as "ana" in every endpoint.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     username: str = Field(min_length=1, max_length=50, pattern=USERNAME_PATTERN)
     role: str = Field(default=settings["chatbot"]["default_role"])
 

@@ -14,13 +14,16 @@ from app.config_loader import settings
 
 logger = logging.getLogger(__name__)
 
+DATABASE_URL: str = settings["database"]["url"]
+
+# SQLite only allows a connection to be used by the thread that created it.
+# FastAPI runs sync endpoints in a thread pool, so this check must be disabled;
+# each request still gets its own session. Other databases do not accept this
+# argument, so it is only sent to SQLite.
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+
 engine = create_engine(
-    settings["database"]["url"],
-    echo=settings["database"]["echo"],
-    # SQLite only allows a connection to be used by the thread that created
-    # it. FastAPI runs sync endpoints in a thread pool, so this check must be
-    # disabled; each request still gets its own session.
-    connect_args={"check_same_thread": False},
+    DATABASE_URL, echo=settings["database"]["echo"], connect_args=connect_args
 )
 
 

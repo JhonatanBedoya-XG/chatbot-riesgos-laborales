@@ -19,3 +19,7 @@ class UserNotFoundError(Exception):
 
 class ChatbotServiceError(Exception):
     """Raised when the answer cannot be obtained from OpenAI."""
+
+
+class StorageError(Exception):
+    """Raised when the question and answer cannot be saved in the database."""
