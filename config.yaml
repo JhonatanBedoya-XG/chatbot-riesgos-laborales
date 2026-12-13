@@ -22,6 +22,9 @@ openai:
   model: "gpt-4o-mini"
   # Maximum seconds to wait for OpenAI before giving up.
   timeout_seconds: 30
+  # Extra attempts after a failed request. Worst-case wait is about
+  # timeout_seconds * (max_retries + 1), so keep it small.
+  max_retries: 1
 
 chatbot:
   # Role assigned when /init_user does not receive one. Must be a key of "roles".

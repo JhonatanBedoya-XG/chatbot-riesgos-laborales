@@ -71,6 +71,7 @@ def init_user(
     tags=["Chatbot"],
     responses={
         404: {"description": "The user does not exist"},
+        500: {"description": "The user's role is no longer configured"},
         502: {"description": "OpenAI could not answer"},
     },
 )
@@ -88,12 +89,16 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
         AskResponse: The question and the chatbot answer.
 
     Raises:
-        HTTPException: 404 if the user does not exist, 502 if OpenAI fails.
+        HTTPException: 404 if the user does not exist, 500 if the user's
+            role is no longer configured, 502 if OpenAI fails.
     """
     try:
         message = ask_chatbot(session, request.username, request.message)
     except UserNotFoundError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    except InvalidRoleError as error:
+        # The request is fine; the server configuration is not, hence 500.
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
     except ChatbotServiceError as error:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error))
 
