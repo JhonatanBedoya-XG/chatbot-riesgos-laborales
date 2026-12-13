@@ -6,6 +6,7 @@ app.exceptions.
 """
 
 import logging
+from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
@@ -18,8 +19,21 @@ from app.openai_client import get_chatbot_answer
 logger = logging.getLogger(__name__)
 
 
+def find_user(session: Session, username: str) -> Optional[User]:
+    """Look up a user by username.
+
+    Args:
+        session (Session): Open database session.
+        username (str): Name of the user to look up.
+
+    Returns:
+        Optional[User]: The user, or None if nobody has that username.
+    """
+    return session.exec(select(User).where(User.username == username)).first()
+
+
 def get_user(session: Session, username: str) -> User:
-    """Find a user by username.
+    """Return a user that must exist.
 
     Args:
         session (Session): Open database session.
@@ -31,7 +45,7 @@ def get_user(session: Session, username: str) -> User:
     Raises:
         UserNotFoundError: If no user has that username.
     """
-    user = session.exec(select(User).where(User.username == username)).first()
+    user = find_user(session, username)
     if user is None:
         raise UserNotFoundError(
             f"User '{username}' does not exist. Create it first with /init_user"
@@ -60,8 +74,7 @@ def create_user(session: Session, username: str, role: str) -> User:
             f"Role '{role}' does not exist. Available roles: {', '.join(available_roles)}"
         )
 
-    existing_user = session.exec(select(User).where(User.username == username)).first()
-    if existing_user is not None:
+    if find_user(session, username) is not None:
         raise UserAlreadyExistsError(f"User '{username}' already exists")
 
     user = User(username=username, role=role)

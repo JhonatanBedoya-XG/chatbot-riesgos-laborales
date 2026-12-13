@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config_loader import settings
 from app.exceptions import ChatbotServiceError
 
 
@@ -50,6 +51,22 @@ def test_init_user_rejects_duplicate_username(client: TestClient) -> None:
     assert response.status_code == 409
 
 
+def test_init_user_returns_409_when_duplicate_slips_past_the_check(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A duplicate that passes the pre-check (race) is still rejected with 409.
+
+    find_user is forced to say "not found", as happens when two requests
+    arrive at the same time; the database unique constraint must catch it.
+    """
+    client.post("/init_user", json={"username": "ana"})
+    monkeypatch.setattr("app.services.find_user", lambda session, username: None)
+
+    response = client.post("/init_user", json={"username": "ana"})
+
+    assert response.status_code == 409
+
+
 def test_init_user_rejects_unknown_role(client: TestClient) -> None:
     """A role that is not in config.yaml returns 400 Bad Request."""
     response = client.post("/init_user", json={"username": "ana", "role": "chef"})
@@ -81,6 +98,20 @@ def test_ask_returns_answer_and_saves_it_in_history(client: TestClient) -> None:
     assert history["messages"] == [
         {"question": "Is a helmet needed?", "response": "Fake answer to: Is a helmet needed?"}
     ]
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_ask_returns_500_when_user_role_was_removed_from_config(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If config.yaml no longer has the user's role, /ask answers 500."""
+    client.post("/init_user", json={"username": "ana"})
+    monkeypatch.delitem(settings["chatbot"]["roles"], "risk_expert")
+
+    response = client.post("/ask", json={"username": "ana", "message": "Hello"})
+
+    assert response.status_code == 500
+    assert "risk_expert" in response.json()["detail"]
 
 
 @pytest.mark.usefixtures("fake_openai")
@@ -120,6 +151,19 @@ def test_history_is_empty_for_new_user(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"username": "ana", "messages": []}
+
+
+@pytest.mark.usefixtures("fake_openai")
+def test_history_lists_messages_oldest_first(client: TestClient) -> None:
+    """The history keeps the order in which the questions were asked."""
+    client.post("/init_user", json={"username": "ana"})
+    client.post("/ask", json={"username": "ana", "message": "First"})
+    client.post("/ask", json={"username": "ana", "message": "Second"})
+
+    response = client.get("/history/ana")
+
+    questions = [item["question"] for item in response.json()["messages"]]
+    assert questions == ["First", "Second"]
 
 
 def test_history_rejects_unknown_user(client: TestClient) -> None:

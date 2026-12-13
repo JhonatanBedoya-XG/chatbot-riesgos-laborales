@@ -49,15 +49,15 @@ Para añadir un rol nuevo, agrega una entrada en `chatbot.roles` de `config.yaml
 ## Pruebas y calidad
 
 ```bash
-python -m pytest -v      # 16 pruebas; usan una BD en memoria y un OpenAI simulado
+python -m pytest -v      # 21 pruebas; usan una BD en memoria y un OpenAI simulado
 pyright                  # verificación estática de tipos (configurada en pyrightconfig.json)
 ```
 
 | Archivo | Qué prueba |
 |---|---|
-| `tests/test_endpoints.py` | Los 4 endpoints: casos de éxito y de error (201, 400, 404, 409, 422, 502, 503) y que el historial guarda solo respuestas exitosas. |
+| `tests/test_endpoints.py` | Los 4 endpoints: casos de éxito y de error (201, 400, 404, 409, 422, 500, 502, 503), duplicados simultáneos, orden del historial y que solo se guardan respuestas exitosas. |
 | `tests/test_config_loader.py` | Lectura de `config.yaml`: archivo válido, inexistente y con formato incorrecto. |
-| `tests/test_openai_client.py` | Errores de OpenAI: falta de API key y fallo de la librería, sin hacer llamadas reales. |
+| `tests/test_openai_client.py` | Cliente de OpenAI con un cliente falso: falta de API key, fallo de la librería, respuesta vacía y respuesta correcta. |
 
 Resultado de Pyright (0 errores):
 
