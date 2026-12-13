@@ -107,6 +107,7 @@ def test_init_user_rejects_username_longer_than_50(client: TestClient) -> None:
     assert client.post("/init_user", json={"username": "b" * 51}).status_code == 422
 
 
+@pytest.mark.usefixtures("fake_openai")
 def test_surrounding_spaces_in_username_are_ignored(client: TestClient) -> None:
     """' ana ' is the same user as 'ana' in /init_user and /ask."""
     response = client.post("/init_user", json={"username": " ana "})
@@ -114,6 +115,11 @@ def test_surrounding_spaces_in_username_are_ignored(client: TestClient) -> None:
     assert response.status_code == 201
     assert response.json()["username"] == "ana"
     assert client.post("/init_user", json={"username": "ana"}).status_code == 409
+
+    ask_response = client.post("/ask", json={"username": " ana ", "message": "Hello"})
+
+    assert ask_response.status_code == 200
+    assert ask_response.json()["username"] == "ana"
 
 
 # ---------- /ask ----------
@@ -165,6 +171,27 @@ def test_ask_rejects_whitespace_only_question(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert client.get("/history/ana").json()["messages"] == []
+
+
+def test_ask_sends_the_system_prompt_of_the_user_role(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chatbot receives the prompt of the user's role and the question."""
+    received: dict[str, str] = {}
+
+    def recording_answer(system_prompt: str, question: str) -> str:
+        """Remember what the service sent to the chatbot."""
+        received["system_prompt"] = system_prompt
+        received["question"] = question
+        return "Recorded"
+
+    monkeypatch.setattr("app.services.get_chatbot_answer", recording_answer)
+    client.post("/init_user", json={"username": "ana", "role": "risk_expert"})
+
+    client.post("/ask", json={"username": "ana", "message": "Is a harness needed?"})
+
+    assert received["system_prompt"] == settings["chatbot"]["roles"]["risk_expert"]
+    assert received["question"] == "Is a harness needed?"
 
 
 @pytest.mark.usefixtures("fake_openai")

@@ -2,15 +2,19 @@
 
 from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Optional
 
 import pytest
 from openai import OpenAIError
 
+from app.config_loader import settings
 from app.exceptions import ChatbotServiceError
 from app.openai_client import get_chatbot_answer
 
 
-def build_fake_client(create: Callable[..., object]) -> type:
+def build_fake_client(
+    create: Callable[..., object], client_options: Optional[dict[str, object]] = None
+) -> type:
     """Build a class that imitates the OpenAI client.
 
     The fake exposes ``client.chat.completions.create``, the only method the
@@ -18,6 +22,8 @@ def build_fake_client(create: Callable[..., object]) -> type:
 
     Args:
         create (Callable[..., object]): Function to run instead of the real request.
+        client_options (Optional[dict[str, object]]): If given, the arguments
+            used to build the client are copied here so a test can check them.
 
     Returns:
         type: A class that can replace ``OpenAI`` in app.openai_client.
@@ -27,7 +33,9 @@ def build_fake_client(create: Callable[..., object]) -> type:
         """Stands in for the OpenAI client."""
 
         def __init__(self, **kwargs: object) -> None:
-            """Accept the same arguments as the real client and ignore them."""
+            """Accept the same arguments as the real client and record them."""
+            if client_options is not None:
+                client_options.update(kwargs)
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
     return FakeClient
@@ -81,3 +89,35 @@ def test_successful_answer_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.openai_client.OpenAI", build_fake_client(answering_create))
 
     assert get_chatbot_answer("You are an expert.", "Hello") == "Wear a harness."
+
+
+def test_request_uses_configured_model_role_prompt_and_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The request carries the configured model, both messages and the client options."""
+    client_options: dict[str, object] = {}
+    request: dict[str, object] = {}
+
+    def recording_create(**kwargs: object) -> object:
+        """Remember the request and return a valid answer."""
+        request.update(kwargs)
+        message = SimpleNamespace(content="Wear a harness.")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "app.openai_client.OpenAI", build_fake_client(recording_create, client_options)
+    )
+
+    get_chatbot_answer("You are an expert.", "Hello")
+
+    assert request["model"] == settings["openai"]["model"]
+    assert request["messages"] == [
+        {"role": "system", "content": "You are an expert."},
+        {"role": "user", "content": "Hello"},
+    ]
+    assert client_options == {
+        "api_key": "test-key",
+        "timeout": settings["openai"]["timeout_seconds"],
+        "max_retries": settings["openai"]["max_retries"],
+    }
