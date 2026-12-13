@@ -1,0 +1,108 @@
+# Chatbot de riesgos laborales
+
+API REST con **FastAPI** que simula un chatbot experto en **evaluación de riesgos laborales** usando la API de OpenAI. Guarda los usuarios y el historial de preguntas y respuestas en **SQLite** (con SQLModel).
+
+## Inicio rápido
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows  (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env            # Windows  (Linux/macOS: cp .env.example .env)
+# Edita .env y pon tu OPENAI_API_KEY
+uvicorn app.main:app --reload
+```
+
+Abre **http://127.0.0.1:8000/docs** para ver y probar todos los endpoints en Swagger.
+
+> Ejecuta los comandos desde la raíz del proyecto: ahí se crea `database.db` automáticamente al arrancar.
+
+## Endpoints
+
+| Método | Ruta | Qué hace | Respuestas |
+|---|---|---|---|
+| `POST` | `/init_user` | Crea un usuario con un rol (por defecto `risk_expert`). | 201 creado · 400 rol inexistente · 409 usuario repetido · 422 datos inválidos |
+| `POST` | `/ask` | Envía una pregunta al chatbot con el rol del usuario, guarda la interacción y devuelve la respuesta. | 200 · 404 usuario inexistente · 422 · 502 fallo de OpenAI |
+| `GET` | `/history/{username}` | Devuelve todas las preguntas y respuestas del usuario, de la más antigua a la más reciente. | 200 · 404 usuario inexistente |
+| `GET` | `/health` | Estado del servicio y de la conexión con la base de datos. | 200 conectado · 503 base de datos no disponible |
+
+### Ejemplo de uso
+
+```bash
+curl -X POST http://127.0.0.1:8000/init_user -H "Content-Type: application/json" -d "{\"username\": \"ana\"}"
+curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{\"username\": \"ana\", \"message\": \"¿Qué riesgos tiene el trabajo en alturas?\"}"
+curl http://127.0.0.1:8000/history/ana
+curl http://127.0.0.1:8000/health
+```
+
+## Configuración
+
+| Dónde | Qué contiene |
+|---|---|
+| `.env` | **Solo secretos**: `OPENAI_API_KEY`. Está en `.gitignore`; usa `.env.example` como plantilla. |
+| `config.yaml` | Todo lo demás, con cada clave comentada: título de la API, URL de la BD, modelo de OpenAI (`gpt-4o-mini`), timeout, reintentos, roles del chatbot y nivel de logs. |
+
+Para añadir un rol nuevo, agrega una entrada en `chatbot.roles` de `config.yaml` con su instrucción de sistema.
+
+> La API de OpenAI necesita una key con saldo. Sin key la app funciona y `/ask` responde 502 con un mensaje claro. Las pruebas no necesitan key.
+
+## Pruebas y calidad
+
+```bash
+python -m pytest -v      # 16 pruebas; usan una BD en memoria y un OpenAI simulado
+pyright                  # verificación estática de tipos (configurada en pyrightconfig.json)
+```
+
+| Archivo | Qué prueba |
+|---|---|
+| `tests/test_endpoints.py` | Los 4 endpoints: casos de éxito y de error (201, 400, 404, 409, 422, 502, 503) y que el historial guarda solo respuestas exitosas. |
+| `tests/test_config_loader.py` | Lectura de `config.yaml`: archivo válido, inexistente y con formato incorrecto. |
+| `tests/test_openai_client.py` | Errores de OpenAI: falta de API key y fallo de la librería, sin hacer llamadas reales. |
+
+Resultado de Pyright (0 errores):
+
+![Ejecución de Pyright](docs/pyright.png)
+
+## Estructura del proyecto
+
+```
+app/
+├── main.py            # Punto de entrada: logging, creación de tablas y app FastAPI
+├── routes.py          # Controladores: endpoints y traducción de errores a códigos HTTP
+├── services.py        # Lógica de negocio (sin HTTP): usuarios, preguntas, historial
+├── openai_client.py   # Única pieza que habla con OpenAI
+├── database.py        # Engine de SQLite, creación de tablas, sesiones y health check
+├── models.py          # Tablas User y Message (SQLModel)
+├── schemas.py         # Modelos de entrada y salida de la API (Pydantic)
+├── exceptions.py      # Errores de negocio propios
+├── config_loader.py   # Lee config.yaml y el archivo .env
+└── logging_setup.py   # Configura el módulo logging
+tests/                 # Pruebas con pytest
+docs/                  # Diagrama de secuencia y captura de Pyright
+config.yaml            # Configuración comentada
+```
+
+## Decisiones técnicas
+
+| Decisión | Por qué |
+|---|---|
+| Capas `routes` → `services` → `models` | Cada capa tiene una responsabilidad: los controladores hablan HTTP, los servicios aplican las reglas de negocio y no dependen de HTTP, así que se pueden probar y reutilizar. |
+| Errores propios traducidos en la ruta | El servicio lanza `UserNotFoundError`, `ChatbotServiceError`, etc., y la ruta los convierte en 404, 502… en un único lugar visible. |
+| OpenAI aislado en `openai_client.py` | Cambiar de proveedor o simularlo en pruebas implica tocar un solo archivo. Sus errores se registran en el log y el cliente recibe un 502 con un mensaje claro. |
+| Chat Completions con rol `system` | El rol del usuario (definido en `config.yaml`) se envía como instrucción de sistema antes de su pregunta. |
+| `username` único | Evita historiales ambiguos. La BD tiene una restricción `unique` como respaldo ante peticiones simultáneas. |
+| Endpoints síncronos (`def`) | Código más simple; FastAPI los ejecuta en un pool de hilos, así que no bloquean el servidor. |
+| Secretos en `.env`, resto en `config.yaml` | La key nunca llega a Git; la configuración normal sí se versiona y documenta. |
+| Pruebas con BD en memoria y OpenAI simulado | Rápidas, aisladas, sin coste y deterministas. |
+
+El flujo completo de cada endpoint está en el [diagrama de secuencia](docs/sequence_diagram.md).
+
+## Historial de commits
+
+Se usa [Conventional Commits](https://www.conventionalcommits.org/): `feat`, `fix`, `test`, `docs`, `chore`, `refactor`.
+
+## Limitaciones conocidas
+
+- El chatbot no recuerda preguntas anteriores: cada pregunta se envía sola a OpenAI.
+- No hay autenticación ni paginación del historial.
+- Las tablas se crean con `create_all`; cambios en los modelos requerirían migraciones (Alembic).

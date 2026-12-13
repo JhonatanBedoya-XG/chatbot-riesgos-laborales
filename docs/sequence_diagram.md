@@ -1,0 +1,103 @@
+# Diagramas de secuencia
+
+Muestran cómo viaja una petición por las capas de la aplicación:
+`routes.py` (controlador) → `services.py` (lógica) → base de datos / OpenAI.
+
+## POST /ask — flujo principal
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Cliente
+    participant API as FastAPI<br/>routes.py
+    participant Service as services.py
+    participant DB as SQLite<br/>database.db
+    participant AI as openai_client.py
+    participant OpenAI as API de OpenAI
+
+    Client->>API: POST /ask {username, message}
+    Note over API: Pydantic valida el JSON<br/>(formato inválido → 422)
+    API->>Service: ask_chatbot(session, username, message)
+    Service->>DB: SELECT user WHERE username
+    alt El usuario no existe
+        DB-->>Service: vacío
+        Service-->>API: UserNotFoundError
+        API-->>Client: 404 Not Found
+    else El usuario existe
+        DB-->>Service: User (con su rol)
+        Note over Service: Obtiene el system prompt<br/>del rol en config.yaml
+        Service->>AI: get_chatbot_answer(system_prompt, question)
+        AI->>OpenAI: chat.completions.create(system + user)
+        alt OpenAI falla o falta la API key
+            OpenAI-->>AI: error
+            AI-->>Service: ChatbotServiceError
+            Service-->>API: ChatbotServiceError
+            API-->>Client: 502 Bad Gateway (no se guarda nada)
+        else OpenAI responde
+            OpenAI-->>AI: respuesta
+            AI-->>Service: texto de la respuesta
+            Service->>DB: INSERT message (username, question, response)
+            Service-->>API: Message
+            API-->>Client: 200 OK {username, question, response}
+        end
+    end
+```
+
+## POST /init_user
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Cliente
+    participant API as FastAPI<br/>routes.py
+    participant Service as services.py
+    participant DB as SQLite
+
+    Client->>API: POST /init_user {username, role?}
+    Note over API: Pydantic valida el JSON y pone el rol<br/>por defecto si no se envía (inválido → 422)
+    API->>Service: create_user(session, username, role)
+    alt El rol no está en config.yaml
+        Service-->>API: InvalidRoleError
+        API-->>Client: 400 Bad Request
+    else El usuario ya existe
+        Service->>DB: SELECT user WHERE username
+        DB-->>Service: User
+        Service-->>API: UserAlreadyExistsError
+        API-->>Client: 409 Conflict
+    else Usuario nuevo
+        Service->>DB: INSERT user
+        Service-->>API: User
+        API-->>Client: 201 Created {message, username, role}
+    end
+```
+
+## GET /history/{username} y GET /health
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Cliente
+    participant API as FastAPI<br/>routes.py
+    participant Service as services.py
+    participant DB as SQLite
+
+    Client->>API: GET /history/{username}
+    API->>Service: get_history(session, username)
+    Service->>DB: SELECT user WHERE username
+    alt El usuario no existe
+        Service-->>API: UserNotFoundError
+        API-->>Client: 404 Not Found
+    else El usuario existe
+        Service->>DB: SELECT messages WHERE username ORDER BY id
+        DB-->>Service: lista de mensajes
+        API-->>Client: 200 OK {username, messages: [{question, response}]}
+    end
+
+    Client->>API: GET /health
+    API->>DB: SELECT 1
+    alt La BD responde
+        API-->>Client: 200 OK {status: ok, database: connected}
+    else La BD falla
+        API-->>Client: 503 Service Unavailable {status: error, database: disconnected}
+    end
+```
