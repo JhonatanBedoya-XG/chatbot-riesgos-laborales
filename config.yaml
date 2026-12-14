@@ -41,8 +41,10 @@ llm:
       base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
       # Free key from Google AI Studio (https://aistudio.google.com/apikey).
       api_key_env_var: "GEMINI_API_KEY"
-      # Gemini model with free-tier access. Check the current list in Google AI Studio.
-      model: "gemini-2.5-flash"
+      # Alias that Google keeps pointing to its current Flash-Lite model, so it does not break when
+      # a specific version is retired. On the free tier it was the most stable option (the larger
+      # Flash models often answered 503 "overloaded"); it is enough for short text answers.
+      model: "gemini-flash-lite-latest"
 
 chatbot:
   # Role assigned when /init_user does not receive one. Must be a key of "roles".
