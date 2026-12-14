@@ -14,4 +14,6 @@ python-dotenv==1.2.4
 # Testing and static type checking
 pytest==9.2.0
 httpx==0.29.0
+# HTTP library used by openai; the tests build its Request/Response objects to simulate provider errors
+httpx2==2.18.1
 pyright==1.1.414

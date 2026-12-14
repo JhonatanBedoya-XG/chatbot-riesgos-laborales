@@ -1,1 +1,1 @@
-"""Occupational risk chatbot API package."""
+"""Paquete de la API del chatbot de riesgos laborales."""

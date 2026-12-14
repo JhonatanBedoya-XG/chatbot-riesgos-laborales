@@ -1,0 +1,65 @@
+# Configuración de la aplicación.
+# Los secretos (como la clave de API de OpenAI) NO van aquí: están en el archivo .env.
+
+app:
+  # Nombre que se muestra en la parte superior de la documentación Swagger (/docs).
+  title: "API Chatbot de Riesgos Laborales"
+  # Descripción breve que se muestra bajo el título en Swagger.
+  description: "Chatbot que responde preguntas como experto en evaluación de riesgos laborales."
+  # Versión de la API que se muestra en Swagger.
+  version: "1.0.0"
+
+database:
+  # Cadena de conexión de SQLite. "./database.db" crea el archivo en la carpeta donde se ejecuta uvicorn.
+  url: "sqlite:///./database.db"
+  # Si es true, SQLAlchemy registra cada sentencia SQL (útil para depurar, ruidoso en otro caso).
+  echo: false
+
+llm:
+  # Proveedor usado cuando no está definida la variable de entorno siguiente. Debe ser una clave de "providers".
+  default_provider: "openai"
+  # Variable de entorno que selecciona otro proveedor (por ejemplo LLM_PROVIDER=gemini en .env)
+  # sin editar este archivo.
+  provider_env_var: "LLM_PROVIDER"
+  # Segundos máximos de espera al proveedor antes de rendirse.
+  timeout_seconds: 30
+  # Intentos adicionales tras una petición fallida. La espera máxima es de unos
+  # timeout_seconds * (max_retries + 1), así que conviene mantenerlo bajo.
+  max_retries: 1
+  # Proveedores con una API de Chat Completions compatible con OpenAI. Todos se llaman con la
+  # biblioteca oficial openai; solo cambian la URL, la clave y el modelo.
+  providers:
+    openai:
+      # null significa la URL oficial de OpenAI.
+      base_url: null
+      # Nombre de la variable de entorno que contiene la clave de API (la clave está en .env).
+      api_key_env_var: "OPENAI_API_KEY"
+      # Modelo de chat usado para generar las respuestas.
+      model: "gpt-4o-mini"
+    gemini:
+      # Endpoint de Google compatible con OpenAI (https://ai.google.dev/gemini-api/docs/openai).
+      base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+      # Clave gratuita de Google AI Studio (https://aistudio.google.com/apikey).
+      api_key_env_var: "GEMINI_API_KEY"
+      # Alias que Google mantiene apuntando a su modelo Flash-Lite vigente, para que no se rompa
+      # cuando se retire una versión concreta. En el nivel gratuito fue la opción más estable (los
+      # modelos Flash más grandes solían responder 503 "overloaded"); basta para respuestas cortas.
+      model: "gemini-flash-lite-latest"
+
+chatbot:
+  # Rol asignado cuando /init_user no recibe uno. Debe ser una clave de "roles".
+  default_role: "risk_expert"
+  # Roles disponibles: nombre del rol -> instrucción de sistema enviada al modelo.
+  roles:
+    risk_expert: >-
+      You are an expert in occupational risk assessment. Identify hazards,
+      evaluate risks and recommend preventive and corrective measures based on
+      occupational health and safety best practices. If a question is not
+      related to occupational risks, politely say so. Answer in the same
+      language the user writes in.
+
+logging:
+  # Nivel mínimo de los mensajes que se muestran: DEBUG, INFO, WARNING, ERROR o CRITICAL.
+  level: "INFO"
+  # Formato de cada línea de log: fecha | nivel | módulo | mensaje.
+  format: "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
