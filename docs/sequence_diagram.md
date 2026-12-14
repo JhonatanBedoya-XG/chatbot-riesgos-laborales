@@ -1,7 +1,7 @@
 # Diagramas de secuencia
 
 Muestran cómo viaja una petición por las capas de la aplicación:
-`routes.py` (controlador) → `services.py` (lógica) → base de datos / OpenAI.
+`routes.py` (controlador) → `services.py` (lógica) → base de datos / proveedor del modelo (OpenAI por defecto, o Gemini con `LLM_PROVIDER=gemini`).
 
 ## POST /ask — flujo principal
 
@@ -13,7 +13,7 @@ sequenceDiagram
     participant Service as services.py
     participant DB as SQLite<br/>database.db
     participant AI as openai_client.py
-    participant OpenAI as API de OpenAI
+    participant OpenAI as Proveedor del modelo (OpenAI o Gemini)
 
     Client->>API: POST /ask {username, message}
     Note over API: Pydantic valida el JSON<br/>(formato inválido → 422)

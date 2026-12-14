@@ -15,16 +15,34 @@ database:
   # If true, SQLAlchemy logs every SQL statement (useful for debugging, noisy otherwise).
   echo: false
 
-openai:
-  # Name of the environment variable that holds the API key (the key itself is in .env).
-  api_key_env_var: "OPENAI_API_KEY"
-  # Chat model used to generate the answers.
-  model: "gpt-4o-mini"
-  # Maximum seconds to wait for OpenAI before giving up.
+llm:
+  # Provider used when the environment variable below is not set. Must be a key of "providers".
+  default_provider: "openai"
+  # Environment variable that selects another provider (for example LLM_PROVIDER=gemini in .env)
+  # without editing this file.
+  provider_env_var: "LLM_PROVIDER"
+  # Maximum seconds to wait for the provider before giving up.
   timeout_seconds: 30
   # Extra attempts after a failed request. Worst-case wait is about
   # timeout_seconds * (max_retries + 1), so keep it small.
   max_retries: 1
+  # Providers with an OpenAI-compatible Chat Completions API. All of them are called with the
+  # official openai library; only the URL, the key and the model change.
+  providers:
+    openai:
+      # null means the official OpenAI URL.
+      base_url: null
+      # Name of the environment variable that holds the API key (the key itself is in .env).
+      api_key_env_var: "OPENAI_API_KEY"
+      # Chat model used to generate the answers.
+      model: "gpt-4o-mini"
+    gemini:
+      # Google's OpenAI-compatible endpoint (https://ai.google.dev/gemini-api/docs/openai).
+      base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+      # Free key from Google AI Studio (https://aistudio.google.com/apikey).
+      api_key_env_var: "GEMINI_API_KEY"
+      # Gemini model with free-tier access. Check the current list in Google AI Studio.
+      model: "gemini-2.5-flash"
 
 chatbot:
   # Role assigned when /init_user does not receive one. Must be a key of "roles".

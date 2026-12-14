@@ -1,4 +1,4 @@
-"""Tests of the OpenAI client error handling (no real request is sent)."""
+"""Tests of the language model client (no real request is sent)."""
 
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -10,6 +10,22 @@ from openai import OpenAIError
 from app.config_loader import settings
 from app.exceptions import ChatbotServiceError
 from app.openai_client import get_chatbot_answer
+
+PROVIDER_ENV_VAR: str = settings["llm"]["provider_env_var"]
+
+
+@pytest.fixture(autouse=True)
+def use_default_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every test start with the default provider.
+
+    The developer's .env may select another provider; removing the variable
+    keeps the tests independent of that local choice.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest helper that restores the
+            variable when the test ends.
+    """
+    monkeypatch.delenv(PROVIDER_ENV_VAR, raising=False)
 
 
 def build_fake_client(
@@ -109,10 +125,12 @@ def test_successful_answer_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_chatbot_answer("You are an expert.", "Hello") == "Wear a harness."
 
 
-def test_request_uses_configured_model_role_prompt_and_options(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("provider", ["openai", "gemini"])
+def test_request_uses_the_selected_provider_settings(
+    monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
-    """The request carries the configured model, both messages and the client options."""
+    """The request uses the URL, key, model and options of the selected provider."""
+    provider_settings = settings["llm"]["providers"][provider]
     client_options: dict[str, object] = {}
     request: dict[str, object] = {}
 
@@ -122,20 +140,50 @@ def test_request_uses_configured_model_role_prompt_and_options(
         message = SimpleNamespace(content="Wear a harness.")
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv(PROVIDER_ENV_VAR, provider)
+    monkeypatch.setenv(provider_settings["api_key_env_var"], "test-key")
     monkeypatch.setattr(
         "app.openai_client.OpenAI", build_fake_client(recording_create, client_options)
     )
 
     get_chatbot_answer("You are an expert.", "Hello")
 
-    assert request["model"] == settings["openai"]["model"]
+    assert request["model"] == provider_settings["model"]
     assert request["messages"] == [
         {"role": "system", "content": "You are an expert."},
         {"role": "user", "content": "Hello"},
     ]
     assert client_options == {
         "api_key": "test-key",
-        "timeout": settings["openai"]["timeout_seconds"],
-        "max_retries": settings["openai"]["max_retries"],
+        "base_url": provider_settings["base_url"],
+        "timeout": settings["llm"]["timeout_seconds"],
+        "max_retries": settings["llm"]["max_retries"],
     }
+
+
+def test_default_provider_is_used_when_none_is_selected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the environment variable, the default provider from config.yaml answers."""
+    default = settings["llm"]["default_provider"]
+    client_options: dict[str, object] = {}
+
+    def answering_create(**kwargs: object) -> object:
+        """Simulate a successful response."""
+        message = SimpleNamespace(content="Wear a harness.")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setenv(settings["llm"]["providers"][default]["api_key_env_var"], "test-key")
+    monkeypatch.setattr(
+        "app.openai_client.OpenAI", build_fake_client(answering_create, client_options)
+    )
+
+    get_chatbot_answer("You are an expert.", "Hello")
+
+    assert client_options["base_url"] == settings["llm"]["providers"][default]["base_url"]
+
+
+def test_unknown_provider_raises_chatbot_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Selecting a provider that config.yaml does not define fails with a clear error."""
+    monkeypatch.setenv(PROVIDER_ENV_VAR, "unknown")
+
+    with pytest.raises(ChatbotServiceError, match="no está configurado"):
+        get_chatbot_answer("You are an expert.", "Hello")
