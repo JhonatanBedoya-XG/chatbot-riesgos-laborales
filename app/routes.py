@@ -1,24 +1,21 @@
-"""HTTP endpoints (controllers) of the API.
+"""Endpoints HTTP (controladores) de la API.
 
-Each function receives the request, calls the logic it needs and turns the
-result into an HTTP response. Business logic does not live here.
+Cada función recibe la petición, llama a la lógica que necesita y devuelve la
+respuesta. Aquí no hay lógica de negocio ni manejo de errores: los servicios
+lanzan errores propios (app/exceptions.py) y app/error_handlers.py los
+convierte en respuestas JSON con un formato común.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from typing import Any
+
+from fastapi import APIRouter, Depends, Response, status
 from sqlmodel import Session
 
 from app.database import get_session, is_database_connected
-from app.exceptions import (
-    ChatbotConfigError,
-    ChatbotServiceError,
-    InvalidRoleError,
-    StorageError,
-    UserAlreadyExistsError,
-    UserNotFoundError,
-)
 from app.schemas import (
     AskRequest,
     AskResponse,
+    ErrorResponse,
     HealthResponse,
     HistoryItem,
     HistoryResponse,
@@ -28,6 +25,24 @@ from app.schemas import (
 from app.services import ask_chatbot, create_user, get_history
 
 router = APIRouter()
+
+
+def error_doc(description: str) -> dict[str, Any]:
+    """Describe en Swagger una respuesta de error con el formato común.
+
+    Args:
+        description (str): Cuándo ocurre ese error.
+
+    Returns:
+        dict[str, Any]: Entrada para el parámetro ``responses`` de FastAPI.
+    """
+    return {"model": ErrorResponse, "description": description}
+
+
+# Error de validación, común a los endpoints que reciben datos.
+VALIDATION_ERROR_DOC = error_doc(
+    "VALIDATION_ERROR: los datos no cumplen el formato; 'details.errors' indica cada campo"
+)
 
 
 @router.post(
@@ -41,38 +56,27 @@ router = APIRouter()
         "Si no se envía un rol, se usa el rol por defecto de config.yaml."
     ),
     responses={
-        400: {"description": "El rol no existe"},
-        409: {"description": "El nombre de usuario ya está en uso"},
-        500: {"description": "No se pudo guardar el usuario"},
+        400: error_doc("INVALID_ROLE: el rol no existe"),
+        409: error_doc("USER_ALREADY_EXISTS: el nombre de usuario ya está en uso"),
+        422: VALIDATION_ERROR_DOC,
+        500: error_doc("STORAGE_ERROR: no se pudo guardar el usuario"),
     },
 )
 def init_user(
     request: InitUserRequest, session: Session = Depends(get_session)
 ) -> InitUserResponse:
-    """Create a user and assign the chatbot role it will talk to.
+    """Crea un usuario y le asigna el rol del chatbot.
 
-    If no role is sent, the default role from config.yaml is used.
+    Si no se envía un rol, se usa el rol por defecto de config.yaml.
 
     Args:
-        request (InitUserRequest): Username and optional role.
-        session (Session): Database session injected by FastAPI.
+        request (InitUserRequest): Nombre de usuario y rol opcional.
+        session (Session): Sesión de base de datos que inyecta FastAPI.
 
     Returns:
-        InitUserResponse: Confirmation with the saved username and role.
-
-    Raises:
-        HTTPException: 400 if the role does not exist, 409 if the user exists,
-            500 if the user cannot be saved.
+        InitUserResponse: Confirmación con el usuario y el rol guardados.
     """
-    try:
-        user = create_user(session, request.username, request.role)
-    except InvalidRoleError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
-    except UserAlreadyExistsError as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
-    except StorageError as error:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
-
+    user = create_user(session, request.username, request.role)
     return InitUserResponse(
         message="Usuario creado correctamente", username=user.username, role=user.role
     )
@@ -85,44 +89,40 @@ def init_user(
     summary="Hacer una pregunta al chatbot",
     description=(
         "Envía la pregunta al chatbot con el rol asignado al usuario y guarda "
-        "la pregunta y la respuesta en su historial."
+        "la pregunta y la respuesta en su historial. Solo se guarda si el modelo responde."
     ),
     responses={
-        404: {"description": "El usuario no existe"},
-        500: {"description": "Rol, proveedor o API key sin configurar, o no se pudo guardar"},
-        502: {"description": "El proveedor del modelo no pudo responder"},
+        404: error_doc("USER_NOT_FOUND: el usuario no existe"),
+        422: VALIDATION_ERROR_DOC,
+        500: error_doc(
+            "ROLE_NOT_CONFIGURED, PROVIDER_NOT_CONFIGURED o STORAGE_ERROR: "
+            "falta configuración en el servidor o no se pudo guardar"
+        ),
+        502: error_doc(
+            "PROVIDER_AUTH_FAILED, PROVIDER_MODEL_NOT_FOUND, PROVIDER_CONNECTION_ERROR, "
+            "PROVIDER_EMPTY_ANSWER o PROVIDER_ERROR: el proveedor del modelo falló"
+        ),
+        503: error_doc(
+            "PROVIDER_RATE_LIMITED o PROVIDER_UNAVAILABLE: el proveedor está saturado "
+            "o se agotó la cuota; intenta más tarde"
+        ),
+        504: error_doc("PROVIDER_TIMEOUT: el proveedor tardó demasiado en responder"),
     },
 )
 def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResponse:
-    """Send a question to the chatbot and return its answer.
+    """Envía una pregunta al chatbot y devuelve su respuesta.
 
-    The chatbot answers with the role assigned to the user, and the question
-    and answer are saved in the user's history.
+    El chatbot responde con el rol asignado al usuario, y la pregunta y la
+    respuesta se guardan en su historial.
 
     Args:
-        request (AskRequest): Username and question.
-        session (Session): Database session injected by FastAPI.
+        request (AskRequest): Nombre de usuario y pregunta.
+        session (Session): Sesión de base de datos que inyecta FastAPI.
 
     Returns:
-        AskResponse: The question and the chatbot answer.
-
-    Raises:
-        HTTPException: 404 if the user does not exist; 500 if the user's
-            role, the model provider or its API key is not configured, or
-            the exchange cannot be saved; 502 if the provider fails.
+        AskResponse: La pregunta y la respuesta del chatbot.
     """
-    try:
-        message = ask_chatbot(session, request.username, request.message)
-    except UserNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
-    except (InvalidRoleError, ChatbotConfigError) as error:
-        # The request is fine; the server configuration is not, hence 500.
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
-    except ChatbotServiceError as error:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error))
-    except StorageError as error:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
-
+    message = ask_chatbot(session, request.username, request.message)
     return AskResponse(
         username=message.username, question=message.question, response=message.response
     )
@@ -137,30 +137,23 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
         "Devuelve todas las preguntas y respuestas del usuario, "
         "de la más antigua a la más reciente."
     ),
-    responses={404: {"description": "El usuario no existe"}},
+    responses={404: error_doc("USER_NOT_FOUND: el usuario no existe")},
 )
 def history(username: str, session: Session = Depends(get_session)) -> HistoryResponse:
-    """Return every question and answer of a user, oldest first.
+    """Devuelve las preguntas y respuestas de un usuario, de la más antigua a la más reciente.
 
-    Surrounding spaces are removed from the username, the same rule that
-    /init_user and /ask apply.
+    Se quitan los espacios del inicio y del final del nombre, la misma regla
+    que aplican /init_user y /ask.
 
     Args:
-        username (str): Name of the user, taken from the URL.
-        session (Session): Database session injected by FastAPI.
+        username (str): Nombre del usuario, tomado de la URL.
+        session (Session): Sesión de base de datos que inyecta FastAPI.
 
     Returns:
-        HistoryResponse: The user's question-answer pairs.
-
-    Raises:
-        HTTPException: 404 if the user does not exist.
+        HistoryResponse: Los pares pregunta-respuesta del usuario.
     """
     username = username.strip()
-    try:
-        messages = get_history(session, username)
-    except UserNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
-
+    messages = get_history(session, username)
     items = [
         HistoryItem(question=message.question, response=message.response) for message in messages
     ]
@@ -178,16 +171,16 @@ def history(username: str, session: Session = Depends(get_session)) -> HistoryRe
     ),
 )
 def health(response: Response) -> HealthResponse:
-    """Report whether the service is running and the database is reachable.
+    """Informa si el servicio funciona y si la base de datos responde.
 
-    Returns HTTP 200 when everything works and HTTP 503 (Service
-    Unavailable) when the database cannot be reached.
+    Devuelve HTTP 200 cuando todo funciona y HTTP 503 (Service Unavailable)
+    cuando no se puede acceder a la base de datos.
 
     Args:
-        response (Response): Outgoing response, used to set the status code.
+        response (Response): Respuesta saliente, usada para fijar el código HTTP.
 
     Returns:
-        HealthResponse: Service status and database connection status.
+        HealthResponse: Estado del servicio y de la conexión con la base de datos.
     """
     if is_database_connected():
         return HealthResponse(status="ok", database="connected")

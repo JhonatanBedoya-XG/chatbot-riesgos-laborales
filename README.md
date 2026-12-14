@@ -22,7 +22,7 @@ Abre **http://127.0.0.1:8000/docs** para ver y probar todos los endpoints en Swa
 | Método | Ruta | Qué hace | Respuestas |
 |---|---|---|---|
 | `POST` | `/init_user` | Crea un usuario con un rol (por defecto `risk_expert`). | 201 creado · 400 rol inexistente · 409 usuario repetido · 422 datos inválidos · 500 fallo al guardar |
-| `POST` | `/ask` | Envía una pregunta al chatbot con el rol del usuario, guarda la interacción y devuelve la respuesta. | 200 · 404 usuario inexistente · 422 · 500 rol, proveedor o API key sin configurar, o fallo al guardar · 502 fallo del proveedor del modelo |
+| `POST` | `/ask` | Envía una pregunta al chatbot con el rol del usuario, guarda la interacción y devuelve la respuesta. | 200 · 404 usuario inexistente · 422 · 500 configuración o guardado · 502 / 503 / 504 fallo del proveedor del modelo |
 | `GET` | `/history/{username}` | Devuelve todas las preguntas y respuestas del usuario, de la más antigua a la más reciente. | 200 · 404 usuario inexistente |
 | `GET` | `/health` | Estado del servicio y de la conexión con la base de datos. | 200 conectado · 503 base de datos no disponible |
 
@@ -34,6 +34,46 @@ curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{
 curl http://127.0.0.1:8000/history/ana
 curl http://127.0.0.1:8000/health
 ```
+
+**Nombre de usuario:** letras (con tildes o ñ), números, `.`, `_` o `-`, con un solo espacio entre palabras y de 1 a 50 caracteres. Son válidos `ana`, `Jhonatan David` y `José Peña`; no lo son `ana/maria` (la `/` partiría la URL de `/history/{username}`) ni `ana  maria` (dos espacios). Los espacios del inicio y del final se ignoran.
+
+## Errores
+
+Todas las respuestas de error tienen el mismo formato, para que un programa pueda reaccionar por `code` y una persona entienda qué pasó con `message` y `details`:
+
+```json
+{
+  "error": {
+    "code": "USER_NOT_FOUND",
+    "message": "El usuario 'ana' no existe. Créalo primero con /init_user",
+    "details": {"username": "ana"},
+    "path": "/ask"
+  }
+}
+```
+
+| HTTP | `code` | Cuándo ocurre |
+|---|---|---|
+| 400 | `INVALID_ROLE` | El rol enviado a `/init_user` no existe (`details` lista los disponibles). |
+| 404 | `USER_NOT_FOUND` | El usuario no existe. |
+| 404 | `ROUTE_NOT_FOUND` | La ruta no existe. |
+| 405 | `METHOD_NOT_ALLOWED` | El método HTTP no está permitido en esa ruta. |
+| 409 | `USER_ALREADY_EXISTS` | El nombre de usuario ya está en uso. |
+| 422 | `VALIDATION_ERROR` | Los datos no cumplen el formato; `details.errors` indica cada campo, el problema en español y el valor recibido. |
+| 500 | `ROLE_NOT_CONFIGURED` | El rol guardado del usuario ya no está en `config.yaml`. |
+| 500 | `PROVIDER_NOT_CONFIGURED` | El proveedor elegido o su API key no están configurados (`details` indica qué variable falta). |
+| 500 | `STORAGE_ERROR` | La base de datos no pudo guardar; se hace `rollback`. |
+| 500 | `INTERNAL_ERROR` | Error no previsto; la traza completa queda en el log. |
+| 502 | `PROVIDER_AUTH_FAILED` | El proveedor rechazó la API key. |
+| 502 | `PROVIDER_MODEL_NOT_FOUND` | El proveedor no tiene el modelo configurado. |
+| 502 | `PROVIDER_CONNECTION_ERROR` | No se pudo conectar con el proveedor. |
+| 502 | `PROVIDER_EMPTY_ANSWER` | El proveedor devolvió una respuesta vacía. |
+| 502 | `PROVIDER_ERROR` | Otro error del proveedor. |
+| 503 | `PROVIDER_RATE_LIMITED` | Se superó el límite de peticiones o la cuota del proveedor. |
+| 503 | `PROVIDER_UNAVAILABLE` | El proveedor está saturado o caído. |
+| 504 | `PROVIDER_TIMEOUT` | El proveedor tardó más que `llm.timeout_seconds`. |
+
+En los errores del proveedor, `details` incluye `provider`, `model` y `upstream_status` (el código que respondió el proveedor); la API key nunca se incluye. Cada error queda además en el log del servidor con método, ruta, código y detalles, y los errores del proveedor registran también el mensaje original y el tiempo de respuesta.
 
 ## Configuración
 
@@ -60,15 +100,15 @@ Después de cambiar `.env`, reinicia uvicorn. La URL y el modelo de cada proveed
 ## Pruebas y calidad
 
 ```bash
-python -m pytest -v      # 38 pruebas; usan una BD en memoria y un OpenAI simulado
+python -m pytest -v      # 59 pruebas; usan una BD en memoria y un OpenAI simulado
 pyright                  # verificación estática de tipos (configurada en pyrightconfig.json)
 ```
 
 | Archivo | Qué prueba |
 |---|---|
-| `tests/test_endpoints.py` | Los 4 endpoints: casos de éxito y de error (201, 400, 404, 409, 422, 500, 502, 503), duplicados simultáneos, límites de longitud, espacios en los textos, que `/ask` envía el prompt del rol del usuario, orden del historial y que solo se guardan respuestas exitosas. |
+| `tests/test_endpoints.py` | Los 4 endpoints: casos de éxito y de error, el formato común de errores (validación en español, JSON inválido, ruta o método inexistente, error no previsto, cuota del proveedor), nombres compuestos y con tildes, duplicados simultáneos, límites de longitud, espacios en los textos, que `/ask` envía el prompt del rol del usuario, orden del historial y que solo se guardan respuestas exitosas. |
 | `tests/test_config_loader.py` | Lectura de `config.yaml`: archivo válido, inexistente y con formato incorrecto. |
-| `tests/test_openai_client.py` | Cliente del modelo con un cliente falso: falta de API key, fallo de la librería, respuestas vacías, respuesta correcta, proveedor por defecto, proveedor desconocido y que cada proveedor (OpenAI y Gemini) usa su URL, key, modelo y opciones. |
+| `tests/test_openai_client.py` | Cliente del modelo con un cliente falso: falta de API key, fallo de la librería, respuestas vacías, respuesta correcta, proveedor por defecto, proveedor desconocido, el código y el HTTP de cada tipo de fallo del proveedor (timeout, conexión, key, cuota, modelo, saturación) y que cada proveedor (OpenAI y Gemini) usa su URL, key, modelo y opciones. |
 
 Resultado de Pyright (0 errores):
 
@@ -79,13 +119,14 @@ Resultado de Pyright (0 errores):
 ```
 app/
 ├── main.py            # Punto de entrada: logging, creación de tablas y app FastAPI
-├── routes.py          # Controladores: endpoints y traducción de errores a códigos HTTP
+├── routes.py          # Controladores: endpoints y su documentación en Swagger
+├── error_handlers.py  # Convierte cualquier error en la respuesta JSON común y lo registra en el log
 ├── services.py        # Lógica de negocio (sin HTTP): usuarios, preguntas, historial
 ├── openai_client.py   # Única pieza que habla con el proveedor del modelo (OpenAI o Gemini)
 ├── database.py        # Engine de SQLite, creación de tablas, sesiones y health check
 ├── models.py          # Tablas User y Message (SQLModel)
 ├── schemas.py         # Modelos de entrada y salida de la API (Pydantic)
-├── exceptions.py      # Errores de negocio propios
+├── exceptions.py      # Errores propios, cada uno con su código HTTP y su código estable
 ├── config_loader.py   # Lee config.yaml y el archivo .env
 └── logging_setup.py   # Configura el módulo logging
 tests/                 # Pruebas con pytest
@@ -98,7 +139,7 @@ config.yaml            # Configuración comentada
 | Decisión | Por qué |
 |---|---|
 | Capas `routes` → `services` → `models` | Cada capa tiene una responsabilidad: los controladores hablan HTTP, los servicios aplican las reglas de negocio y no dependen de HTTP, así que se pueden probar y reutilizar. |
-| Errores propios traducidos en la ruta | El servicio lanza `UserNotFoundError`, `ChatbotServiceError`, etc., y la ruta los convierte en 404, 500, 502… en un único lugar visible. Un error de configuración del servidor (rol, proveedor o key) es 500; un fallo del proveedor externo es 502. |
+| Errores propios con manejador central | Cada error (`UserNotFoundError`, `ChatbotServiceError`…) sabe su código HTTP y su `code`; los servicios lo lanzan con sus `details` y `error_handlers.py` responde siempre con el mismo formato. Las rutas quedan sin `try/except`. Un error de configuración del servidor es 500; un fallo del proveedor externo es 502, 503 o 504 según el caso. |
 | Proveedor aislado en `openai_client.py` | Cambiar de proveedor (OpenAI o Gemini) es solo configuración, y simularlo en pruebas implica reemplazar una sola función. Sus errores se registran en el log y el cliente recibe un mensaje claro. |
 | Chat Completions con rol `system` | El rol del usuario (definido en `config.yaml`) se envía como instrucción de sistema antes de su pregunta. |
 | `username` único | Evita historiales ambiguos. La BD tiene una restricción `unique` como respaldo ante peticiones simultáneas. |

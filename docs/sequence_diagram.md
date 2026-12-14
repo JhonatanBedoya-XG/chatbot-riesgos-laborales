@@ -3,6 +3,8 @@
 Muestran cómo viaja una petición por las capas de la aplicación:
 `routes.py` (controlador) → `services.py` (lógica) → base de datos / proveedor del modelo (OpenAI por defecto, o Gemini con `LLM_PROVIDER=gemini`).
 
+Cuando una capa lanza un error, `error_handlers.py` lo convierte en la respuesta común `{"error": {code, message, details, path}}` y lo registra en el log. En los diagramas, cada respuesta de error indica su HTTP y su `code`.
+
 ## POST /ask — flujo principal
 
 ```mermaid
@@ -16,13 +18,13 @@ sequenceDiagram
     participant OpenAI as Proveedor del modelo (OpenAI o Gemini)
 
     Client->>API: POST /ask {username, message}
-    Note over API: Pydantic valida el JSON<br/>(formato inválido → 422)
+    Note over API: Pydantic valida el JSON<br/>(formato inválido → 422 VALIDATION_ERROR)
     API->>Service: ask_chatbot(session, username, message)
     Service->>DB: SELECT user WHERE username
     alt El usuario no existe
         DB-->>Service: vacío
         Service-->>API: UserNotFoundError
-        API-->>Client: 404 Not Found
+        API-->>Client: 404 USER_NOT_FOUND
     else El usuario existe
         DB-->>Service: User (con su rol)
         Note over Service: Obtiene el system prompt<br/>del rol en config.yaml
@@ -31,13 +33,13 @@ sequenceDiagram
             Note over AI: Se detecta antes de llamar al proveedor
             AI-->>Service: ChatbotConfigError
             Service-->>API: ChatbotConfigError
-            API-->>Client: 500 Internal Server Error (no se guarda nada)
+            API-->>Client: 500 PROVIDER_NOT_CONFIGURED (no se guarda nada)
         else El proveedor falla
             AI->>OpenAI: chat.completions.create(system + user)
             OpenAI-->>AI: error
             AI-->>Service: ChatbotServiceError
             Service-->>API: ChatbotServiceError
-            API-->>Client: 502 Bad Gateway (no se guarda nada)
+            API-->>Client: 502 / 503 / 504 PROVIDER_* según el fallo (no se guarda nada)
         else El proveedor responde
             AI->>OpenAI: chat.completions.create(system + user)
             OpenAI-->>AI: respuesta
@@ -60,16 +62,16 @@ sequenceDiagram
     participant DB as SQLite
 
     Client->>API: POST /init_user {username, role?}
-    Note over API: Pydantic valida el JSON y pone el rol<br/>por defecto si no se envía (inválido → 422)
+    Note over API: Pydantic valida el JSON y pone el rol<br/>por defecto si no se envía (inválido → 422 VALIDATION_ERROR)
     API->>Service: create_user(session, username, role)
     alt El rol no está en config.yaml
         Service-->>API: InvalidRoleError
-        API-->>Client: 400 Bad Request
+        API-->>Client: 400 INVALID_ROLE
     else El usuario ya existe
         Service->>DB: SELECT user WHERE username
         DB-->>Service: User
         Service-->>API: UserAlreadyExistsError
-        API-->>Client: 409 Conflict
+        API-->>Client: 409 USER_ALREADY_EXISTS
     else Usuario nuevo
         Service->>DB: INSERT user
         Service-->>API: User
@@ -92,7 +94,7 @@ sequenceDiagram
     Service->>DB: SELECT user WHERE username
     alt El usuario no existe
         Service-->>API: UserNotFoundError
-        API-->>Client: 404 Not Found
+        API-->>Client: 404 USER_NOT_FOUND
     else El usuario existe
         Service->>DB: SELECT messages WHERE username ORDER BY id
         DB-->>Service: lista de mensajes

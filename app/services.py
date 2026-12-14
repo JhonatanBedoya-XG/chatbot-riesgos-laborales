@@ -1,8 +1,8 @@
-"""Business logic of the chatbot: users, questions and history.
+"""Lógica de negocio del chatbot: usuarios, preguntas e historial.
 
-Functions here know nothing about HTTP. They receive a database session and
-plain values, and either return a result or raise an error from
-app.exceptions.
+Las funciones de este módulo no saben nada de HTTP. Reciben una sesión de base
+de datos y valores simples, y devuelven un resultado o lanzan un error de
+app.exceptions con los detalles necesarios para diagnosticarlo.
 """
 
 import logging
@@ -14,6 +14,7 @@ from sqlmodel import Session, col, select
 from app.config_loader import settings
 from app.exceptions import (
     InvalidRoleError,
+    RoleNotConfiguredError,
     StorageError,
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -25,115 +26,124 @@ logger = logging.getLogger(__name__)
 
 
 def find_user(session: Session, username: str) -> Optional[User]:
-    """Look up a user by username.
+    """Busca un usuario por su nombre.
 
     Args:
-        session (Session): Open database session.
-        username (str): Name of the user to look up.
+        session (Session): Sesión de base de datos abierta.
+        username (str): Nombre del usuario que se busca.
 
     Returns:
-        Optional[User]: The user, or None if nobody has that username.
+        Optional[User]: El usuario, o None si nadie tiene ese nombre.
     """
     return session.exec(select(User).where(User.username == username)).first()
 
 
 def get_user(session: Session, username: str) -> User:
-    """Return a user that must exist.
+    """Devuelve un usuario que debe existir.
 
     Args:
-        session (Session): Open database session.
-        username (str): Name of the user to find.
+        session (Session): Sesión de base de datos abierta.
+        username (str): Nombre del usuario.
 
     Returns:
-        User: The user stored in the database.
+        User: El usuario guardado en la base de datos.
 
     Raises:
-        UserNotFoundError: If no user has that username.
+        UserNotFoundError: Si ningún usuario tiene ese nombre.
     """
     user = find_user(session, username)
     if user is None:
         raise UserNotFoundError(
-            f"El usuario '{username}' no existe. Créalo primero con /init_user"
+            f"El usuario '{username}' no existe. Créalo primero con /init_user",
+            {"username": username},
         )
     return user
 
 
 def create_user(session: Session, username: str, role: str) -> User:
-    """Save a new user with the given chatbot role.
+    """Guarda un usuario nuevo con el rol del chatbot indicado.
 
     Args:
-        session (Session): Open database session.
-        username (str): Name of the new user; must not exist yet.
-        role (str): Chatbot role; must be a key of ``chatbot.roles`` in config.yaml.
+        session (Session): Sesión de base de datos abierta.
+        username (str): Nombre del usuario nuevo; no debe existir todavía.
+        role (str): Rol del chatbot; debe ser una clave de ``chatbot.roles`` en config.yaml.
 
     Returns:
-        User: The saved user, including the id assigned by the database.
+        User: El usuario guardado, con el id que le asignó la base de datos.
 
     Raises:
-        InvalidRoleError: If the role is not defined in config.yaml.
-        UserAlreadyExistsError: If a user with that username already exists.
-        StorageError: If the user cannot be saved in the database.
+        InvalidRoleError: Si el rol no está definido en config.yaml.
+        UserAlreadyExistsError: Si ya existe un usuario con ese nombre.
+        StorageError: Si la base de datos no puede guardar el usuario.
     """
-    available_roles = settings["chatbot"]["roles"]
+    available_roles = list(settings["chatbot"]["roles"])
     if role not in available_roles:
         raise InvalidRoleError(
-            f"El rol '{role}' no existe. Roles disponibles: {', '.join(available_roles)}"
+            f"El rol '{role}' no existe. Roles disponibles: {', '.join(available_roles)}",
+            {"role": role, "available_roles": available_roles},
         )
 
     if find_user(session, username) is not None:
-        raise UserAlreadyExistsError(f"El usuario '{username}' ya existe")
+        raise UserAlreadyExistsError(
+            f"El usuario '{username}' ya existe", {"username": username}
+        )
 
     user = User(username=username, role=role)
     session.add(user)
     try:
         session.commit()
     except IntegrityError as error:
-        # Two simultaneous requests can both pass the check above; the
-        # unique constraint rejects the second one, which is still a duplicate.
+        # Dos peticiones simultáneas pueden pasar la comprobación anterior; la
+        # restricción UNIQUE rechaza la segunda, que sigue siendo un duplicado.
         session.rollback()
-        raise UserAlreadyExistsError(f"El usuario '{username}' ya existe") from error
+        raise UserAlreadyExistsError(
+            f"El usuario '{username}' ya existe", {"username": username}
+        ) from error
     except SQLAlchemyError as error:
-        # Any other database failure (for example, a locked file): undo the
-        # pending change and report a clear error, as ask_chatbot does.
+        # Cualquier otro fallo de la base de datos (por ejemplo, el archivo
+        # bloqueado): se deshace el cambio pendiente y se informa con claridad.
         session.rollback()
-        logger.exception("Could not save user '%s'", username)
-        raise StorageError("No se pudo guardar el usuario") from error
-    # refresh() reloads the row so the id generated by the database is available.
+        logger.exception("No se pudo guardar el usuario '%s'", username)
+        raise StorageError(
+            "No se pudo guardar el usuario",
+            {"operation": "create_user", "username": username, "reason": type(error).__name__},
+        ) from error
+    # refresh() recarga la fila para tener el id que generó la base de datos.
     session.refresh(user)
 
-    logger.info("User '%s' created with role '%s'", username, role)
+    logger.info("Usuario '%s' creado con el rol '%s'", username, role)
     return user
 
 
 def ask_chatbot(session: Session, username: str, question: str) -> Message:
-    """Ask the chatbot a question with the user's role and save the exchange.
+    """Hace una pregunta al chatbot con el rol del usuario y guarda el intercambio.
 
-    The answer is saved only if OpenAI responds, so the history never
-    contains questions without an answer.
+    La respuesta solo se guarda si el modelo responde, así el historial nunca
+    tiene preguntas sin respuesta.
 
     Args:
-        session (Session): Open database session.
-        username (str): Name of the user asking; must already exist.
-        question (str): Text the user wants to ask.
+        session (Session): Sesión de base de datos abierta.
+        username (str): Nombre del usuario que pregunta; debe existir.
+        question (str): Texto que el usuario quiere preguntar.
 
     Returns:
-        Message: The saved question and answer.
+        Message: La pregunta y la respuesta guardadas.
 
     Raises:
-        UserNotFoundError: If the user does not exist.
-        InvalidRoleError: If the user's role was removed from config.yaml.
-        ChatbotConfigError: If the model provider is not configured.
-        ChatbotServiceError: If the answer cannot be obtained from the provider.
-        StorageError: If the exchange cannot be saved in the database.
+        UserNotFoundError: Si el usuario no existe.
+        RoleNotConfiguredError: Si el rol del usuario se quitó de config.yaml.
+        ChatbotConfigError: Si el proveedor del modelo o su API key no están configurados.
+        ChatbotServiceError: Si no se puede obtener la respuesta del proveedor.
+        StorageError: Si la base de datos no puede guardar el intercambio.
     """
     user = get_user(session, username)
 
-    # The role was valid when the user was created, but config.yaml may have
-    # changed since then.
+    # El rol era válido al crear el usuario, pero config.yaml pudo cambiar después.
     system_prompt = settings["chatbot"]["roles"].get(user.role)
     if system_prompt is None:
-        raise InvalidRoleError(
-            f"El rol '{user.role}' del usuario '{username}' ya no está configurado"
+        raise RoleNotConfiguredError(
+            f"El rol '{user.role}' del usuario '{username}' ya no está configurado",
+            {"username": username, "role": user.role},
         )
 
     answer = get_chatbot_answer(system_prompt, question)
@@ -144,30 +154,33 @@ def ask_chatbot(session: Session, username: str, question: str) -> Message:
         session.commit()
         session.refresh(message)
     except SQLAlchemyError as error:
-        # OpenAI already answered, but the database failed: undo the pending
-        # change and report a clear error instead of an unexpected crash.
+        # El modelo ya respondió, pero la base de datos falló: se deshace el
+        # cambio pendiente y se informa con claridad en vez de romperse.
         session.rollback()
-        logger.exception("Could not save the answer for '%s'", username)
-        raise StorageError("No se pudo guardar la respuesta en el historial") from error
+        logger.exception("No se pudo guardar la respuesta para '%s'", username)
+        raise StorageError(
+            "No se pudo guardar la respuesta en el historial",
+            {"operation": "save_message", "username": username, "reason": type(error).__name__},
+        ) from error
 
-    logger.info("Question from '%s' answered and saved", username)
+    logger.info("Pregunta de '%s' respondida y guardada", username)
     return message
 
 
 def get_history(session: Session, username: str) -> list[Message]:
-    """Return every question and answer of a user, oldest first.
+    """Devuelve las preguntas y respuestas de un usuario, de la más antigua a la más reciente.
 
     Args:
-        session (Session): Open database session.
-        username (str): Name of the user; must already exist.
+        session (Session): Sesión de base de datos abierta.
+        username (str): Nombre del usuario; debe existir.
 
     Returns:
-        list[Message]: The user's messages; empty if they never asked anything.
+        list[Message]: Los mensajes del usuario; vacía si nunca preguntó nada.
 
     Raises:
-        UserNotFoundError: If the user does not exist.
+        UserNotFoundError: Si el usuario no existe.
     """
-    # Checked first so an unknown user gets 404 instead of an empty history.
+    # Se comprueba primero para que un usuario inexistente reciba 404 y no un historial vacío.
     get_user(session, username)
 
     statement = select(Message).where(Message.username == username).order_by(col(Message.id))

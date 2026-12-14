@@ -1,111 +1,187 @@
-"""Request and response models of the API.
+"""Modelos de las peticiones y respuestas de la API.
 
-These classes define what each endpoint receives and returns. FastAPI uses
-them to validate the data and to build the Swagger documentation. They are
-separate from the database tables in models.py on purpose: the API contract
-can change without changing the tables, and vice versa.
+Estas clases definen qué recibe y qué devuelve cada endpoint. FastAPI las usa
+para validar los datos y para construir la documentación de Swagger. Están
+separadas de las tablas de models.py a propósito: el contrato de la API puede
+cambiar sin tocar las tablas, y al revés.
 """
+
+from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config_loader import settings
 
-# Letters, numbers, dot, dash and underscore only: the username is later used
-# inside a URL (/history/{username}), so spaces or slashes would break it.
-USERNAME_PATTERN = r"^[A-Za-z0-9._-]+$"
+# --- Regla del nombre de usuario -------------------------------------------
+# Una "palabra" admite letras (incluidas tildes, ü y ñ), números y los
+# símbolos . _ -  La barra "/" no se permite porque el nombre viaja dentro de
+# la URL /history/{username} y la partiría en dos rutas.
+USERNAME_WORD = r"[A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ._-]+"
+
+# El nombre es una palabra o varias separadas por UN solo espacio, para
+# aceptar nombres compuestos: "ana", "Jhonatan David", "José Peña".
+# ^ y $ obligan a que todo el texto cumpla la regla, no solo una parte.
+USERNAME_PATTERN = rf"^{USERNAME_WORD}( {USERNAME_WORD})*$"
+
+# Explicación de la regla para los mensajes de error de validación.
+USERNAME_RULE = (
+    "Usa letras (con tildes o ñ), números, '.', '_' o '-', con un solo espacio "
+    "entre palabras. Ejemplos: 'ana', 'Jhonatan David', 'José Peña'."
+)
 
 
 class InitUserRequest(BaseModel):
-    """Data needed to create a user.
+    """Datos necesarios para crear un usuario.
 
     Attributes:
-        username (str): Unique name of the user (1-50 characters).
-        role (str): Chatbot role; defaults to the one set in config.yaml.
+        username (str): Nombre único del usuario (1-50 caracteres).
+        role (str): Rol del chatbot; por defecto el definido en config.yaml.
     """
 
-    # Same rule as AskRequest: surrounding spaces are removed before
-    # validation, so " ana " is stored and found as "ana" in every endpoint.
+    # Se quitan los espacios del inicio y del final antes de validar, así
+    # " ana " se guarda y se encuentra como "ana" en todos los endpoints.
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    username: str = Field(min_length=1, max_length=50, pattern=USERNAME_PATTERN)
-    role: str = Field(default=settings["chatbot"]["default_role"])
+    username: str = Field(
+        min_length=1,
+        max_length=50,
+        pattern=USERNAME_PATTERN,
+        description=f"Nombre único del usuario, de 1 a 50 caracteres. {USERNAME_RULE}",
+        examples=["Jhonatan David"],
+    )
+    role: str = Field(
+        default=settings["chatbot"]["default_role"],
+        description="Rol del chatbot. Si no se envía, se usa el rol por defecto de config.yaml.",
+        examples=[settings["chatbot"]["default_role"]],
+    )
 
 
 class InitUserResponse(BaseModel):
-    """Confirmation that a user was created.
+    """Confirmación de que el usuario se creó.
 
     Attributes:
-        message (str): Human-readable confirmation.
-        username (str): Name of the created user.
-        role (str): Role assigned to the user.
+        message (str): Confirmación legible para personas.
+        username (str): Nombre del usuario creado.
+        role (str): Rol asignado al usuario.
     """
 
-    message: str
-    username: str
-    role: str
+    message: str = Field(description="Confirmación de la operación.")
+    username: str = Field(description="Nombre del usuario creado.")
+    role: str = Field(description="Rol asignado al usuario.")
 
 
 class AskRequest(BaseModel):
-    """A question sent to the chatbot.
+    """Pregunta que se envía al chatbot.
 
     Attributes:
-        username (str): Name of an existing user.
-        message (str): Question for the chatbot (1-2000 characters).
+        username (str): Nombre de un usuario existente.
+        message (str): Pregunta para el chatbot (1-2000 caracteres).
     """
 
-    # Leading and trailing spaces are removed before validation, so a
-    # message made only of spaces fails min_length and returns 422.
+    # Se quitan los espacios del inicio y del final antes de validar, así un
+    # mensaje formado solo por espacios queda vacío y se rechaza con 422.
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    username: str = Field(min_length=1, max_length=50, pattern=USERNAME_PATTERN)
-    message: str = Field(min_length=1, max_length=2000)
+    username: str = Field(
+        min_length=1,
+        max_length=50,
+        pattern=USERNAME_PATTERN,
+        description="Nombre de un usuario creado antes con /init_user.",
+        examples=["Jhonatan David"],
+    )
+    message: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Pregunta para el chatbot, de 1 a 2000 caracteres.",
+        examples=["¿Qué elementos de protección necesito para trabajar en alturas?"],
+    )
 
 
 class AskResponse(BaseModel):
-    """The chatbot answer to a question.
+    """Respuesta del chatbot a una pregunta.
 
     Attributes:
-        username (str): Name of the user who asked.
-        question (str): The question that was sent.
-        response (str): The answer generated by the chatbot.
+        username (str): Nombre del usuario que preguntó.
+        question (str): Pregunta enviada.
+        response (str): Respuesta generada por el chatbot.
     """
 
-    username: str
-    question: str
-    response: str
+    username: str = Field(description="Nombre del usuario que preguntó.")
+    question: str = Field(description="Pregunta enviada.")
+    response: str = Field(description="Respuesta generada por el chatbot.")
 
 
 class HistoryItem(BaseModel):
-    """One question-answer pair of the history.
+    """Un par pregunta-respuesta del historial.
 
     Attributes:
-        question (str): The question the user asked.
-        response (str): The chatbot answer.
+        question (str): Pregunta que hizo el usuario.
+        response (str): Respuesta del chatbot.
     """
 
-    question: str
-    response: str
+    question: str = Field(description="Pregunta que hizo el usuario.")
+    response: str = Field(description="Respuesta del chatbot.")
 
 
 class HistoryResponse(BaseModel):
-    """Full conversation history of a user.
+    """Historial completo de un usuario.
 
     Attributes:
-        username (str): Name of the user.
-        messages (list[HistoryItem]): Question-answer pairs, oldest first.
+        username (str): Nombre del usuario.
+        messages (list[HistoryItem]): Pares pregunta-respuesta, del más antiguo al más reciente.
     """
 
-    username: str
-    messages: list[HistoryItem]
+    username: str = Field(description="Nombre del usuario.")
+    messages: list[HistoryItem] = Field(
+        description="Preguntas y respuestas, de la más antigua a la más reciente."
+    )
 
 
 class HealthResponse(BaseModel):
-    """Status of the service and its database connection.
+    """Estado del servicio y de su conexión con la base de datos.
 
     Attributes:
-        status (str): "ok" if everything works, "error" otherwise.
-        database (str): "connected" or "disconnected".
+        status (str): "ok" si todo funciona, "error" en caso contrario.
+        database (str): "connected" o "disconnected".
     """
 
-    status: str
-    database: str
+    status: str = Field(description='"ok" si todo funciona, "error" en caso contrario.')
+    database: str = Field(description='"connected" o "disconnected".')
+
+
+class ErrorInfo(BaseModel):
+    """Información de un error, igual para todos los endpoints.
+
+    Attributes:
+        code (str): Código estable del error, pensado para programas.
+        message (str): Explicación en español, pensada para personas.
+        details (dict[str, Any]): Datos adicionales para diagnosticar el error.
+        path (str): Ruta de la petición que falló.
+    """
+
+    code: str = Field(
+        description="Código estable del error, pensado para programas.",
+        examples=["USER_NOT_FOUND"],
+    )
+    message: str = Field(
+        description="Explicación del error en español, pensada para personas.",
+        examples=["El usuario 'ana' no existe. Créalo primero con /init_user"],
+    )
+    details: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Datos adicionales para diagnosticar el error.",
+        examples=[{"username": "ana"}],
+    )
+    path: Optional[str] = Field(
+        default=None, description="Ruta de la petición que falló.", examples=["/ask"]
+    )
+
+
+class ErrorResponse(BaseModel):
+    """Cuerpo de toda respuesta de error de la API.
+
+    Attributes:
+        error (ErrorInfo): Información del error.
+    """
+
+    error: ErrorInfo

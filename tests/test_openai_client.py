@@ -4,8 +4,18 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Optional
 
+import httpx2
 import pytest
-from openai import OpenAIError
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    OpenAIError,
+    RateLimitError,
+)
 
 from app.config_loader import settings
 from app.exceptions import ChatbotConfigError, ChatbotServiceError
@@ -187,3 +197,56 @@ def test_unknown_provider_raises_config_error(monkeypatch: pytest.MonkeyPatch) -
 
     with pytest.raises(ChatbotConfigError, match="no está configurado"):
         get_chatbot_answer("You are an expert.", "Hello")
+
+
+FAKE_REQUEST = httpx2.Request("POST", "https://provider.test/chat/completions")
+
+
+def status_error(error_class: type[APIStatusError], status: int) -> APIStatusError:
+    """Build an HTTP error of the openai library with the given status code.
+
+    Args:
+        error_class (type[APIStatusError]): Error class to build.
+        status (int): HTTP status code the provider answered.
+
+    Returns:
+        APIStatusError: The error, ready to be raised by a fake client.
+    """
+    response = httpx2.Response(status, request=FAKE_REQUEST)
+    return error_class("provider error", response=response, body=None)
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_code"),
+    [
+        (APITimeoutError(request=FAKE_REQUEST), 504, "PROVIDER_TIMEOUT"),
+        (APIConnectionError(request=FAKE_REQUEST), 502, "PROVIDER_CONNECTION_ERROR"),
+        (status_error(AuthenticationError, 401), 502, "PROVIDER_AUTH_FAILED"),
+        (status_error(RateLimitError, 429), 503, "PROVIDER_RATE_LIMITED"),
+        (status_error(NotFoundError, 404), 502, "PROVIDER_MODEL_NOT_FOUND"),
+        (status_error(APIStatusError, 503), 503, "PROVIDER_UNAVAILABLE"),
+        (status_error(BadRequestError, 400), 502, "PROVIDER_ERROR"),
+    ],
+)
+def test_each_provider_failure_gets_its_own_code_and_status(
+    monkeypatch: pytest.MonkeyPatch,
+    error: OpenAIError,
+    expected_status: int,
+    expected_code: str,
+) -> None:
+    """Every kind of provider failure is told apart, with useful details and no key."""
+
+    def failing_create(**kwargs: object) -> object:
+        """Fail with the error under test."""
+        raise error
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.openai_client.OpenAI", build_fake_client(failing_create))
+
+    with pytest.raises(ChatbotServiceError) as raised:
+        get_chatbot_answer("You are an expert.", "Hello")
+
+    assert raised.value.status_code == expected_status
+    assert raised.value.code == expected_code
+    assert raised.value.details["provider"] == settings["llm"]["default_provider"]
+    assert "test-key" not in str(raised.value.details)

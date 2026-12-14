@@ -2,8 +2,10 @@
 
 from types import SimpleNamespace
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from openai import RateLimitError
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 
@@ -91,14 +93,31 @@ def test_init_user_rejects_unknown_role(client: TestClient) -> None:
     response = client.post("/init_user", json={"username": "ana", "role": "chef"})
 
     assert response.status_code == 400
-    assert "chef" in response.json()["detail"]
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ROLE"
+    assert error["details"] == {"role": "chef", "available_roles": ["risk_expert"]}
 
 
-def test_init_user_rejects_invalid_username(client: TestClient) -> None:
-    """A username with spaces fails validation and returns 422."""
-    response = client.post("/init_user", json={"username": "ana maria"})
+@pytest.mark.parametrize("username", ["Jhonatan David", "José Peña", "maría.josé", "ana_99"])
+def test_init_user_accepts_compound_and_accented_names(client: TestClient, username: str) -> None:
+    """Compound names with one space, accents and ñ are valid usernames."""
+    response = client.post("/init_user", json={"username": username})
+
+    assert response.status_code == 201
+    assert response.json()["username"] == username
+
+
+@pytest.mark.parametrize("username", ["ana/maria", "ana  maria", "ana@mail", "ana\tmaria"])
+def test_init_user_rejects_invalid_username(client: TestClient, username: str) -> None:
+    """Slashes, double spaces, tabs or symbols fail validation with a clear rule."""
+    response = client.post("/init_user", json={"username": username})
 
     assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    problem = error["details"]["errors"][0]
+    assert problem["field"] == "username"
+    assert "un solo espacio" in problem["problem"]
 
 
 def test_init_user_rejects_username_longer_than_50(client: TestClient) -> None:
@@ -145,7 +164,10 @@ def test_init_user_returns_500_and_rolls_back_when_database_fails(
     monkeypatch.undo()
 
     assert response.status_code == 500
-    assert "guardar" in response.json()["detail"]
+    error = response.json()["error"]
+    assert error["code"] == "STORAGE_ERROR"
+    assert error["details"]["operation"] == "create_user"
+    assert error["details"]["reason"] == "OperationalError"
     assert rollback_calls == [True]
     assert client.get("/history/ana").status_code == 404
 
@@ -179,7 +201,9 @@ def test_ask_returns_500_when_user_role_was_removed_from_config(
     response = client.post("/ask", json={"username": "ana", "message": "Hello"})
 
     assert response.status_code == 500
-    assert "risk_expert" in response.json()["detail"]
+    error = response.json()["error"]
+    assert error["code"] == "ROLE_NOT_CONFIGURED"
+    assert error["details"] == {"username": "ana", "role": "risk_expert"}
 
 
 @pytest.mark.usefixtures("fake_openai")
@@ -259,7 +283,9 @@ def test_ask_returns_500_and_saves_nothing_when_database_fails(
     monkeypatch.undo()
 
     assert response.status_code == 500
-    assert "guardar" in response.json()["detail"]
+    error = response.json()["error"]
+    assert error["code"] == "STORAGE_ERROR"
+    assert error["details"]["operation"] == "save_message"
     assert rollback_calls == [True]
     assert client.get("/history/ana").json()["messages"] == []
 
@@ -274,7 +300,9 @@ def test_ask_returns_500_when_model_provider_is_not_configured(
     response = client.post("/ask", json={"username": "ana", "message": "Hello"})
 
     assert response.status_code == 500
-    assert "no está configurado" in response.json()["detail"]
+    error = response.json()["error"]
+    assert error["code"] == "PROVIDER_NOT_CONFIGURED"
+    assert error["details"]["provider"] == "unknown"
     assert client.get("/history/ana").json()["messages"] == []
 
 
@@ -338,3 +366,119 @@ def test_history_rejects_unknown_user(client: TestClient) -> None:
     response = client.get("/history/nobody")
 
     assert response.status_code == 404
+
+
+# ---------- Formato de los errores ----------
+
+
+def test_errors_share_one_format_with_code_message_details_and_path(client: TestClient) -> None:
+    """Every error body has the same keys, so clients can handle them in one way."""
+    response = client.get("/history/nadie")
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": {
+            "code": "USER_NOT_FOUND",
+            "message": "El usuario 'nadie' no existe. Créalo primero con /init_user",
+            "details": {"username": "nadie"},
+            "path": "/history/nadie",
+        }
+    }
+
+
+def test_validation_errors_list_every_field_in_spanish(client: TestClient) -> None:
+    """A request with several problems reports each field with a Spanish explanation."""
+    response = client.post("/ask", json={"message": "a" * 2001})
+
+    assert response.status_code == 422
+    problems = {item["field"]: item for item in response.json()["error"]["details"]["errors"]}
+    assert problems["username"]["problem"] == "Es obligatorio."
+    assert "2000" in problems["message"]["problem"]
+    # The received value is cut so the error never repeats huge texts.
+    assert len(problems["message"]["received"]) == 100
+
+
+def test_invalid_json_body_is_reported_clearly(client: TestClient) -> None:
+    """A malformed JSON body returns 422 with an explanation of the problem."""
+    response = client.post(
+        "/init_user", content="{username: ana,}", headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    problem = response.json()["error"]["details"]["errors"][0]
+    assert problem["problem"] == "El cuerpo de la petición no es un JSON válido."
+
+
+def test_unknown_route_uses_the_common_error_format(client: TestClient) -> None:
+    """A route that does not exist returns 404 ROUTE_NOT_FOUND."""
+    response = client.get("/no-existe")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "ROUTE_NOT_FOUND"
+
+
+def test_wrong_method_returns_405_and_keeps_the_allow_header(client: TestClient) -> None:
+    """GET on a POST-only route returns 405 and tells which methods are valid."""
+    response = client.get("/ask")
+
+    assert response.status_code == 405
+    assert response.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+    assert response.headers["allow"] == "POST"
+
+
+def test_unexpected_error_returns_500_without_internal_details(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bug nobody foresaw returns 500 INTERNAL_ERROR; the traceback stays in the log."""
+
+    def broken_answer(system_prompt: str, question: str) -> str:
+        """Simulate an unforeseen programming error."""
+        raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr("app.services.get_chatbot_answer", broken_answer)
+    # Without this option the test client would re-raise the error instead of
+    # returning the 500 response, as a real server does.
+    safe_client = TestClient(client.app, raise_server_exceptions=False)
+    safe_client.post("/init_user", json={"username": "ana"})
+
+    response = safe_client.post("/ask", json={"username": "ana", "message": "Hello"})
+
+    assert response.status_code == 500
+    error = response.json()["error"]
+    assert error["code"] == "INTERNAL_ERROR"
+    assert error["details"] == {"error_type": "RuntimeError"}
+    assert "secret" not in response.text
+
+
+def test_provider_rate_limit_reaches_the_client_as_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider quota error travels through every layer as 503 PROVIDER_RATE_LIMITED."""
+
+    class RateLimitedClient:
+        """Stands in for the OpenAI client and always answers 429."""
+
+        def __init__(self, **kwargs: object) -> None:
+            """Accept the client options and prepare a failing create()."""
+            request = httpx2.Request("POST", "https://provider.test/chat/completions")
+            response = httpx2.Response(429, request=request)
+
+            def create(**create_kwargs: object) -> object:
+                """Fail as a provider whose quota is exhausted."""
+                raise RateLimitError("quota exceeded", response=response, body=None)
+
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
+
+    monkeypatch.delenv(settings["llm"]["provider_env_var"], raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.openai_client.OpenAI", RateLimitedClient)
+    client.post("/init_user", json={"username": "ana"})
+
+    response = client.post("/ask", json={"username": "ana", "message": "Hello"})
+
+    assert response.status_code == 503
+    error = response.json()["error"]
+    assert error["code"] == "PROVIDER_RATE_LIMITED"
+    assert error["details"]["upstream_status"] == 429
+    assert "test-key" not in response.text
+    assert client.get("/history/ana").json()["messages"] == []
