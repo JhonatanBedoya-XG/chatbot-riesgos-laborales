@@ -1,19 +1,19 @@
-"""Configure the standard logging module for the whole application."""
+"""Configura el módulo estándar de logging para toda la aplicación."""
 
 import logging
 
 
 def setup_logging(level: str, log_format: str) -> None:
-    """Set the level and line format of the application logs.
+    """Define el nivel y el formato de línea de los logs de la aplicación.
 
-    After calling this function, any module can get its own logger with
-    ``logging.getLogger(__name__)`` and its messages will use this setup.
+    Tras llamar a esta función, cualquier módulo puede obtener su propio logger
+    con ``logging.getLogger(__name__)`` y sus mensajes usarán esta configuración.
 
     Args:
-        level (str): Minimum level to show, e.g. "INFO" or "DEBUG".
-        log_format (str): Format string for each log line.
+        level (str): Nivel mínimo que se muestra, por ejemplo "INFO" o "DEBUG".
+        log_format (str): Cadena de formato de cada línea de log.
 
     Raises:
-        ValueError: If ``level`` is not a valid logging level name.
+        ValueError: Si ``level`` no es un nombre de nivel de logging válido.
     """
     logging.basicConfig(level=level.upper(), format=log_format)

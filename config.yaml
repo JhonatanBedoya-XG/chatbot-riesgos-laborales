@@ -1,55 +1,55 @@
-# Application configuration.
-# Secrets (such as the OpenAI API key) do NOT go here: they live in the .env file.
+# Configuración de la aplicación.
+# Los secretos (como la clave de API de OpenAI) NO van aquí: están en el archivo .env.
 
 app:
-  # Name shown at the top of the Swagger documentation (/docs).
+  # Nombre que se muestra en la parte superior de la documentación Swagger (/docs).
   title: "API Chatbot de Riesgos Laborales"
-  # Short description shown under the title in Swagger.
+  # Descripción breve que se muestra bajo el título en Swagger.
   description: "Chatbot que responde preguntas como experto en evaluación de riesgos laborales."
-  # API version shown in Swagger.
+  # Versión de la API que se muestra en Swagger.
   version: "1.0.0"
 
 database:
-  # SQLite connection string. "./database.db" creates the file in the folder where uvicorn runs.
+  # Cadena de conexión de SQLite. "./database.db" crea el archivo en la carpeta donde se ejecuta uvicorn.
   url: "sqlite:///./database.db"
-  # If true, SQLAlchemy logs every SQL statement (useful for debugging, noisy otherwise).
+  # Si es true, SQLAlchemy registra cada sentencia SQL (útil para depurar, ruidoso en otro caso).
   echo: false
 
 llm:
-  # Provider used when the environment variable below is not set. Must be a key of "providers".
+  # Proveedor usado cuando no está definida la variable de entorno siguiente. Debe ser una clave de "providers".
   default_provider: "openai"
-  # Environment variable that selects another provider (for example LLM_PROVIDER=gemini in .env)
-  # without editing this file.
+  # Variable de entorno que selecciona otro proveedor (por ejemplo LLM_PROVIDER=gemini en .env)
+  # sin editar este archivo.
   provider_env_var: "LLM_PROVIDER"
-  # Maximum seconds to wait for the provider before giving up.
+  # Segundos máximos de espera al proveedor antes de rendirse.
   timeout_seconds: 30
-  # Extra attempts after a failed request. Worst-case wait is about
-  # timeout_seconds * (max_retries + 1), so keep it small.
+  # Intentos adicionales tras una petición fallida. La espera máxima es de unos
+  # timeout_seconds * (max_retries + 1), así que conviene mantenerlo bajo.
   max_retries: 1
-  # Providers with an OpenAI-compatible Chat Completions API. All of them are called with the
-  # official openai library; only the URL, the key and the model change.
+  # Proveedores con una API de Chat Completions compatible con OpenAI. Todos se llaman con la
+  # biblioteca oficial openai; solo cambian la URL, la clave y el modelo.
   providers:
     openai:
-      # null means the official OpenAI URL.
+      # null significa la URL oficial de OpenAI.
       base_url: null
-      # Name of the environment variable that holds the API key (the key itself is in .env).
+      # Nombre de la variable de entorno que contiene la clave de API (la clave está en .env).
       api_key_env_var: "OPENAI_API_KEY"
-      # Chat model used to generate the answers.
+      # Modelo de chat usado para generar las respuestas.
       model: "gpt-4o-mini"
     gemini:
-      # Google's OpenAI-compatible endpoint (https://ai.google.dev/gemini-api/docs/openai).
+      # Endpoint de Google compatible con OpenAI (https://ai.google.dev/gemini-api/docs/openai).
       base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
-      # Free key from Google AI Studio (https://aistudio.google.com/apikey).
+      # Clave gratuita de Google AI Studio (https://aistudio.google.com/apikey).
       api_key_env_var: "GEMINI_API_KEY"
-      # Alias that Google keeps pointing to its current Flash-Lite model, so it does not break when
-      # a specific version is retired. On the free tier it was the most stable option (the larger
-      # Flash models often answered 503 "overloaded"); it is enough for short text answers.
+      # Alias que Google mantiene apuntando a su modelo Flash-Lite vigente, para que no se rompa
+      # cuando se retire una versión concreta. En el nivel gratuito fue la opción más estable (los
+      # modelos Flash más grandes solían responder 503 "overloaded"); basta para respuestas cortas.
       model: "gemini-flash-lite-latest"
 
 chatbot:
-  # Role assigned when /init_user does not receive one. Must be a key of "roles".
+  # Rol asignado cuando /init_user no recibe uno. Debe ser una clave de "roles".
   default_role: "risk_expert"
-  # Available roles: role name -> system instruction sent to the model.
+  # Roles disponibles: nombre del rol -> instrucción de sistema enviada al modelo.
   roles:
     risk_expert: >-
       You are an expert in occupational risk assessment. Identify hazards,
@@ -59,7 +59,7 @@ chatbot:
       language the user writes in.
 
 logging:
-  # Minimum level of messages to show: DEBUG, INFO, WARNING, ERROR or CRITICAL.
+  # Nivel mínimo de los mensajes que se muestran: DEBUG, INFO, WARNING, ERROR o CRITICAL.
   level: "INFO"
-  # Layout of each log line: date | level | module | message.
+  # Formato de cada línea de log: fecha | nivel | módulo | mensaje.
   format: "%(asctime)s | %(levelname)s | %(name)s | %(message)s"

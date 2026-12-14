@@ -1,4 +1,4 @@
-"""Tests of the language model client (no real request is sent)."""
+"""Pruebas del cliente del modelo de lenguaje (no se envía ninguna petición real)."""
 
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -26,14 +26,14 @@ PROVIDER_ENV_VAR: str = settings["llm"]["provider_env_var"]
 
 @pytest.fixture(autouse=True)
 def use_default_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every test start with the default provider.
+    """Hace que cada prueba empiece con el proveedor por defecto.
 
-    The developer's .env may select another provider; removing the variable
-    keeps the tests independent of that local choice.
+    El .env del desarrollador puede seleccionar otro proveedor; quitar la
+    variable mantiene las pruebas independientes de esa elección local.
 
     Args:
-        monkeypatch (pytest.MonkeyPatch): pytest helper that restores the
-            variable when the test ends.
+        monkeypatch (pytest.MonkeyPatch): utilidad de pytest que restaura la
+            variable cuando termina la prueba.
     """
     monkeypatch.delenv(PROVIDER_ENV_VAR, raising=False)
 
@@ -41,25 +41,25 @@ def use_default_provider(monkeypatch: pytest.MonkeyPatch) -> None:
 def build_fake_client(
     create: Callable[..., object], client_options: Optional[dict[str, object]] = None
 ) -> type:
-    """Build a class that imitates the OpenAI client.
+    """Construye una clase que imita al cliente de OpenAI.
 
-    The fake exposes ``client.chat.completions.create``, the only method the
-    application uses, and runs the given function when it is called.
+    El simulacro expone ``client.chat.completions.create``, el único método que
+    usa la aplicación, y ejecuta la función indicada cuando se llama.
 
     Args:
-        create (Callable[..., object]): Function to run instead of the real request.
-        client_options (Optional[dict[str, object]]): If given, the arguments
-            used to build the client are copied here so a test can check them.
+        create (Callable[..., object]): Función que se ejecuta en lugar de la petición real.
+        client_options (Optional[dict[str, object]]): Si se indica, los argumentos
+            usados para construir el cliente se copian aquí para que una prueba pueda verificarlos.
 
     Returns:
-        type: A class that can replace ``OpenAI`` in app.openai_client.
+        type: Una clase que puede reemplazar a ``OpenAI`` en app.openai_client.
     """
 
     class FakeClient:
-        """Stands in for the OpenAI client."""
+        """Reemplaza al cliente de OpenAI."""
 
         def __init__(self, **kwargs: object) -> None:
-            """Accept the same arguments as the real client and record them."""
+            """Acepta los mismos argumentos que el cliente real y los registra."""
             if client_options is not None:
                 client_options.update(kwargs)
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
@@ -68,7 +68,7 @@ def build_fake_client(
 
 
 def test_missing_api_key_raises_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without OPENAI_API_KEY the client fails with a clear configuration error."""
+    """Sin OPENAI_API_KEY el cliente falla con un error de configuración claro."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     with pytest.raises(ChatbotConfigError, match="API key"):
@@ -76,10 +76,10 @@ def test_missing_api_key_raises_config_error(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_openai_failure_raises_chatbot_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An error from the OpenAI library becomes a ChatbotServiceError."""
+    """Un error de la biblioteca de OpenAI se convierte en un ChatbotServiceError."""
 
     def failing_create(**kwargs: object) -> object:
-        """Simulate a failed request to OpenAI."""
+        """Simula una petición fallida a OpenAI."""
         raise OpenAIError("connection refused")
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
@@ -90,10 +90,10 @@ def test_openai_failure_raises_chatbot_error(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_empty_openai_answer_raises_chatbot_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A response without choices becomes a ChatbotServiceError, not a crash."""
+    """Una respuesta sin choices se convierte en un ChatbotServiceError, no en un fallo."""
 
     def empty_create(**kwargs: object) -> object:
-        """Simulate a response that contains no answer."""
+        """Simula una respuesta que no contiene ninguna respuesta útil."""
         return SimpleNamespace(choices=[])
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
@@ -107,10 +107,10 @@ def test_empty_openai_answer_raises_chatbot_error(monkeypatch: pytest.MonkeyPatc
 def test_blank_message_content_raises_chatbot_error(
     monkeypatch: pytest.MonkeyPatch, content: Optional[str]
 ) -> None:
-    """A choice whose text is missing, empty or only spaces is an empty answer."""
+    """Un choice cuyo texto falta, está vacío o solo tiene espacios es una respuesta vacía."""
 
     def blank_create(**kwargs: object) -> object:
-        """Simulate a response whose message has no usable text."""
+        """Simula una respuesta cuyo mensaje no tiene texto utilizable."""
         message = SimpleNamespace(content=content)
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
@@ -122,10 +122,10 @@ def test_blank_message_content_raises_chatbot_error(
 
 
 def test_successful_answer_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The text of the first choice is returned as the answer."""
+    """El texto del primer choice se devuelve como respuesta."""
 
     def answering_create(**kwargs: object) -> object:
-        """Simulate a successful response from OpenAI."""
+        """Simula una respuesta exitosa de OpenAI."""
         message = SimpleNamespace(content="Wear a harness.")
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
@@ -139,13 +139,13 @@ def test_successful_answer_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_request_uses_the_selected_provider_settings(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
-    """The request uses the URL, key, model and options of the selected provider."""
+    """La petición usa la URL, la clave, el modelo y las opciones del proveedor seleccionado."""
     provider_settings = settings["llm"]["providers"][provider]
     client_options: dict[str, object] = {}
     request: dict[str, object] = {}
 
     def recording_create(**kwargs: object) -> object:
-        """Remember the request and return a valid answer."""
+        """Recuerda la petición y devuelve una respuesta válida."""
         request.update(kwargs)
         message = SimpleNamespace(content="Wear a harness.")
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
@@ -172,12 +172,12 @@ def test_request_uses_the_selected_provider_settings(
 
 
 def test_default_provider_is_used_when_none_is_selected(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without the environment variable, the default provider from config.yaml answers."""
+    """Sin la variable de entorno, responde el proveedor por defecto de config.yaml."""
     default = settings["llm"]["default_provider"]
     client_options: dict[str, object] = {}
 
     def answering_create(**kwargs: object) -> object:
-        """Simulate a successful response."""
+        """Simula una respuesta exitosa."""
         message = SimpleNamespace(content="Wear a harness.")
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
@@ -192,7 +192,7 @@ def test_default_provider_is_used_when_none_is_selected(monkeypatch: pytest.Monk
 
 
 def test_unknown_provider_raises_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Selecting a provider that config.yaml does not define fails with a clear error."""
+    """Seleccionar un proveedor que config.yaml no define falla con un error claro."""
     monkeypatch.setenv(PROVIDER_ENV_VAR, "unknown")
 
     with pytest.raises(ChatbotConfigError, match="no está configurado"):
@@ -203,14 +203,14 @@ FAKE_REQUEST = httpx2.Request("POST", "https://provider.test/chat/completions")
 
 
 def status_error(error_class: type[APIStatusError], status: int) -> APIStatusError:
-    """Build an HTTP error of the openai library with the given status code.
+    """Construye un error HTTP de la biblioteca openai con el código de estado indicado.
 
     Args:
-        error_class (type[APIStatusError]): Error class to build.
-        status (int): HTTP status code the provider answered.
+        error_class (type[APIStatusError]): Clase de error que se va a construir.
+        status (int): Código de estado HTTP con el que respondió el proveedor.
 
     Returns:
-        APIStatusError: The error, ready to be raised by a fake client.
+        APIStatusError: El error, listo para que lo lance un cliente simulado.
     """
     response = httpx2.Response(status, request=FAKE_REQUEST)
     return error_class("provider error", response=response, body=None)
@@ -234,10 +234,10 @@ def test_each_provider_failure_gets_its_own_code_and_status(
     expected_status: int,
     expected_code: str,
 ) -> None:
-    """Every kind of provider failure is told apart, with useful details and no key."""
+    """Cada tipo de fallo del proveedor se distingue, con detalles útiles y sin la clave."""
 
     def failing_create(**kwargs: object) -> object:
-        """Fail with the error under test."""
+        """Falla con el error bajo prueba."""
         raise error
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")

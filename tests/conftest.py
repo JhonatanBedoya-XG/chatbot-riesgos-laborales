@@ -1,7 +1,7 @@
-"""Shared pytest fixtures: a test client with an isolated in-memory database.
+"""Fixtures compartidas de pytest: un cliente de pruebas con una base en memoria aislada.
 
-pytest loads this file automatically and makes its fixtures available to
-every test in the folder.
+pytest carga este archivo automáticamente y deja sus fixtures disponibles para
+todas las pruebas de la carpeta.
 """
 
 from collections.abc import Iterator
@@ -14,9 +14,9 @@ from sqlmodel import Session, SQLModel, create_engine
 from app import database
 from app.database import get_session
 
-# app.main runs init_db() when it is imported. Pointing the module engine to an
-# in-memory database first keeps the tests from creating or opening the real
-# database.db file. This must happen before app.main is imported.
+# app.main ejecuta init_db() al importarse. Apuntar antes el motor del módulo a
+# una base de datos en memoria evita que las pruebas creen o abran el archivo
+# real database.db. Esto debe ocurrir antes de importar app.main.
 database.engine = create_engine(
     "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
 )
@@ -26,27 +26,27 @@ from app.main import app  # pylint: disable=wrong-import-position  # noqa: E402
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    """Create a test client whose endpoints use a fresh in-memory database.
+    """Crea un cliente de pruebas cuyos endpoints usan una base de datos en memoria nueva.
 
-    Each test gets an empty database, so tests never affect each other or
-    the real database.db file.
+    Cada prueba recibe una base de datos vacía, así que las pruebas no se afectan
+    entre sí ni afectan al archivo real database.db.
 
     Yields:
-        TestClient: Client to send HTTP requests to the app without a server.
+        TestClient: Cliente para enviar peticiones HTTP a la aplicación sin un servidor.
     """
-    # "sqlite://" is an in-memory database. StaticPool reuses one connection,
-    # otherwise every new connection would see a different empty database.
+    # "sqlite://" es una base de datos en memoria. StaticPool reutiliza una sola
+    # conexión; de lo contrario, cada conexión nueva vería una base vacía distinta.
     test_engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     SQLModel.metadata.create_all(test_engine)
 
     def get_test_session() -> Iterator[Session]:
-        """Provide a session bound to the in-memory database."""
+        """Entrega una sesión ligada a la base de datos en memoria."""
         with Session(test_engine) as session:
             yield session
 
-    # Endpoints that depend on get_session receive the test session instead.
+    # Los endpoints que dependen de get_session reciben la sesión de pruebas.
     app.dependency_overrides[get_session] = get_test_session
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -54,18 +54,18 @@ def client() -> Iterator[TestClient]:
 
 @pytest.fixture
 def fake_openai(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace the OpenAI call with a fake that answers instantly.
+    """Reemplaza la llamada a OpenAI por un simulacro que responde al instante.
 
-    services.py imported get_chatbot_answer into its own namespace, so the
-    fake must be placed there, not in openai_client.
+    services.py importó get_chatbot_answer en su propio espacio de nombres, así
+    que el simulacro debe colocarse allí y no en openai_client.
 
     Args:
-        monkeypatch (pytest.MonkeyPatch): pytest helper that undoes the
-            replacement when the test ends.
+        monkeypatch (pytest.MonkeyPatch): utilidad de pytest que deshace el
+            reemplazo cuando termina la prueba.
     """
 
     def fake_answer(system_prompt: str, question: str) -> str:
-        """Return a predictable answer without calling OpenAI."""
+        """Devuelve una respuesta predecible sin llamar a OpenAI."""
         return f"Fake answer to: {question}"
 
     monkeypatch.setattr("app.services.get_chatbot_answer", fake_answer)

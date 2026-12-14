@@ -1,4 +1,4 @@
-"""Tests of the four API endpoints, through HTTP requests to the app."""
+"""Pruebas de los cuatro endpoints de la API, mediante peticiones HTTP a la aplicación."""
 
 from types import SimpleNamespace
 
@@ -18,7 +18,7 @@ from app.exceptions import ChatbotServiceError
 
 
 def test_health_reports_ok_when_database_is_reachable(client: TestClient) -> None:
-    """The health check answers 200 and 'connected' when the database works."""
+    """El chequeo de salud responde 200 y 'connected' cuando la base de datos funciona."""
     response = client.get("/health")
 
     assert response.status_code == 200
@@ -28,7 +28,7 @@ def test_health_reports_ok_when_database_is_reachable(client: TestClient) -> Non
 def test_health_reports_503_when_database_is_down(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The health check answers 503 and 'disconnected' when the database fails."""
+    """El chequeo de salud responde 503 y 'disconnected' cuando la base de datos falla."""
     monkeypatch.setattr("app.routes.is_database_connected", lambda: False)
 
     response = client.get("/health")
@@ -40,10 +40,10 @@ def test_health_reports_503_when_database_is_down(
 def test_database_check_returns_false_when_connection_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A database error is caught and reported as False instead of crashing."""
+    """Un error de base de datos se captura y se informa como False en lugar de fallar."""
 
     def failing_connect() -> None:
-        """Simulate a database that cannot be reached."""
+        """Simula una base de datos que no se puede alcanzar."""
         raise OperationalError("SELECT 1", {}, Exception("database is down"))
 
     monkeypatch.setattr("app.database.engine", SimpleNamespace(connect=failing_connect))
@@ -55,7 +55,7 @@ def test_database_check_returns_false_when_connection_fails(
 
 
 def test_init_user_creates_user_with_default_role(client: TestClient) -> None:
-    """A new user without a role gets the default role from config.yaml."""
+    """Un usuario nuevo sin rol recibe el rol por defecto de config.yaml."""
     response = client.post("/init_user", json={"username": "ana"})
 
     assert response.status_code == 201
@@ -64,7 +64,7 @@ def test_init_user_creates_user_with_default_role(client: TestClient) -> None:
 
 
 def test_init_user_rejects_duplicate_username(client: TestClient) -> None:
-    """Creating the same user twice returns 409 Conflict."""
+    """Crear el mismo usuario dos veces devuelve 409 Conflict."""
     client.post("/init_user", json={"username": "ana"})
 
     response = client.post("/init_user", json={"username": "ana"})
@@ -75,10 +75,11 @@ def test_init_user_rejects_duplicate_username(client: TestClient) -> None:
 def test_init_user_returns_409_when_duplicate_slips_past_the_check(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A duplicate that passes the pre-check (race) is still rejected with 409.
+    """Un duplicado que pasa la verificación previa (condición de carrera) se rechaza igual con 409.
 
-    find_user is forced to say "not found", as happens when two requests
-    arrive at the same time; the database unique constraint must catch it.
+    Se fuerza a find_user a responder "no encontrado", como ocurre cuando dos
+    peticiones llegan al mismo tiempo; la restricción de unicidad de la base de
+    datos debe detectarlo.
     """
     client.post("/init_user", json={"username": "ana"})
     monkeypatch.setattr("app.services.find_user", lambda session, username: None)
@@ -89,7 +90,7 @@ def test_init_user_returns_409_when_duplicate_slips_past_the_check(
 
 
 def test_init_user_rejects_unknown_role(client: TestClient) -> None:
-    """A role that is not in config.yaml returns 400 Bad Request."""
+    """Un rol que no está en config.yaml devuelve 400 Bad Request."""
     response = client.post("/init_user", json={"username": "ana", "role": "chef"})
 
     assert response.status_code == 400
@@ -100,7 +101,7 @@ def test_init_user_rejects_unknown_role(client: TestClient) -> None:
 
 @pytest.mark.parametrize("username", ["Jhonatan David", "José Peña", "maría.josé", "ana_99"])
 def test_init_user_accepts_compound_and_accented_names(client: TestClient, username: str) -> None:
-    """Compound names with one space, accents and ñ are valid usernames."""
+    """Los nombres compuestos con un espacio, tildes y ñ son nombres de usuario válidos."""
     response = client.post("/init_user", json={"username": username})
 
     assert response.status_code == 201
@@ -109,7 +110,7 @@ def test_init_user_accepts_compound_and_accented_names(client: TestClient, usern
 
 @pytest.mark.parametrize("username", ["ana/maria", "ana  maria", "ana@mail", "ana\tmaria"])
 def test_init_user_rejects_invalid_username(client: TestClient, username: str) -> None:
-    """Slashes, double spaces, tabs or symbols fail validation with a clear rule."""
+    """Barras, espacios dobles, tabulaciones o símbolos fallan la validación con una regla clara."""
     response = client.post("/init_user", json={"username": username})
 
     assert response.status_code == 422
@@ -121,14 +122,14 @@ def test_init_user_rejects_invalid_username(client: TestClient, username: str) -
 
 
 def test_init_user_rejects_username_longer_than_50(client: TestClient) -> None:
-    """50 characters is the limit; one more returns 422."""
+    """50 caracteres es el límite; uno más devuelve 422."""
     assert client.post("/init_user", json={"username": "a" * 50}).status_code == 201
     assert client.post("/init_user", json={"username": "b" * 51}).status_code == 422
 
 
 @pytest.mark.usefixtures("fake_openai")
 def test_surrounding_spaces_in_username_are_ignored(client: TestClient) -> None:
-    """' ana ' is the same user as 'ana' in /init_user and /ask."""
+    """' ana ' es el mismo usuario que 'ana' en /init_user y /ask."""
     response = client.post("/init_user", json={"username": " ana "})
 
     assert response.status_code == 201
@@ -144,17 +145,17 @@ def test_surrounding_spaces_in_username_are_ignored(client: TestClient) -> None:
 def test_init_user_returns_500_and_rolls_back_when_database_fails(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A database failure other than a duplicate returns 500 and rolls back."""
+    """Un fallo de base de datos distinto de un duplicado devuelve 500 y revierte la transacción."""
     rollback_calls: list[bool] = []
     real_rollback = Session.rollback
 
     def failing_commit(self: Session) -> None:
-        """Simulate a database that accepts the insert but fails to commit it."""
+        """Simula una base de datos que acepta la inserción pero falla al confirmarla."""
         self.flush()
         raise OperationalError("COMMIT", {}, Exception("database is locked"))
 
     def recording_rollback(self: Session) -> None:
-        """Remember that the service rolled back, then really roll back."""
+        """Recuerda que el servicio revirtió la transacción y luego la revierte de verdad."""
         rollback_calls.append(True)
         real_rollback(self)
 
@@ -177,7 +178,7 @@ def test_init_user_returns_500_and_rolls_back_when_database_fails(
 
 @pytest.mark.usefixtures("fake_openai")
 def test_ask_returns_answer_and_saves_it_in_history(client: TestClient) -> None:
-    """A question returns the chatbot answer and is stored in the history."""
+    """Una pregunta devuelve la respuesta del chatbot y se guarda en el historial."""
     client.post("/init_user", json={"username": "ana"})
 
     response = client.post("/ask", json={"username": "ana", "message": "Is a helmet needed?"})
@@ -194,7 +195,7 @@ def test_ask_returns_answer_and_saves_it_in_history(client: TestClient) -> None:
 def test_ask_returns_500_when_user_role_was_removed_from_config(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """If config.yaml no longer has the user's role, /ask answers 500."""
+    """Si config.yaml ya no tiene el rol del usuario, /ask responde 500."""
     client.post("/init_user", json={"username": "ana"})
     monkeypatch.delitem(settings["chatbot"]["roles"], "risk_expert")
 
@@ -208,7 +209,7 @@ def test_ask_returns_500_when_user_role_was_removed_from_config(
 
 @pytest.mark.usefixtures("fake_openai")
 def test_ask_rejects_unknown_user(client: TestClient) -> None:
-    """Asking with a user that was never created returns 404."""
+    """Preguntar con un usuario que nunca se creó devuelve 404."""
     response = client.post("/ask", json={"username": "nobody", "message": "Hello"})
 
     assert response.status_code == 404
@@ -216,7 +217,7 @@ def test_ask_rejects_unknown_user(client: TestClient) -> None:
 
 @pytest.mark.usefixtures("fake_openai")
 def test_ask_rejects_whitespace_only_question(client: TestClient) -> None:
-    """A question made only of spaces returns 422 and is never saved."""
+    """Una pregunta formada solo por espacios devuelve 422 y nunca se guarda."""
     client.post("/init_user", json={"username": "ana"})
 
     response = client.post("/ask", json={"username": "ana", "message": "    "})
@@ -228,11 +229,11 @@ def test_ask_rejects_whitespace_only_question(client: TestClient) -> None:
 def test_ask_sends_the_system_prompt_of_the_user_role(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The chatbot receives the prompt of the user's role and the question."""
+    """El chatbot recibe el prompt del rol del usuario y la pregunta."""
     received: dict[str, str] = {}
 
     def recording_answer(system_prompt: str, question: str) -> str:
-        """Remember what the service sent to the chatbot."""
+        """Recuerda lo que el servicio envió al chatbot."""
         received["system_prompt"] = system_prompt
         received["question"] = question
         return "Recorded"
@@ -248,7 +249,7 @@ def test_ask_sends_the_system_prompt_of_the_user_role(
 
 @pytest.mark.usefixtures("fake_openai")
 def test_ask_rejects_message_longer_than_2000(client: TestClient) -> None:
-    """2000 characters is the limit; one more returns 422."""
+    """2000 caracteres es el límite; uno más devuelve 422."""
     client.post("/init_user", json={"username": "ana"})
 
     ok = client.post("/ask", json={"username": "ana", "message": "a" * 2000})
@@ -262,18 +263,18 @@ def test_ask_rejects_message_longer_than_2000(client: TestClient) -> None:
 def test_ask_returns_500_and_saves_nothing_when_database_fails(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """If saving fails after OpenAI answered, the API answers 500 and rolls back."""
+    """Si el guardado falla tras la respuesta de OpenAI, la API responde 500 y revierte."""
     client.post("/init_user", json={"username": "ana"})
     rollback_calls: list[bool] = []
     real_rollback = Session.rollback
 
     def failing_commit(self: Session) -> None:
-        """Simulate a database that accepts the insert but fails to commit it."""
+        """Simula una base de datos que acepta la inserción pero falla al confirmarla."""
         self.flush()
         raise OperationalError("COMMIT", {}, Exception("database is locked"))
 
     def recording_rollback(self: Session) -> None:
-        """Remember that the service rolled back, then really roll back."""
+        """Recuerda que el servicio revirtió la transacción y luego la revierte de verdad."""
         rollback_calls.append(True)
         real_rollback(self)
 
@@ -293,7 +294,7 @@ def test_ask_returns_500_and_saves_nothing_when_database_fails(
 def test_ask_returns_500_when_model_provider_is_not_configured(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An unknown provider is a server configuration error: 500, nothing saved."""
+    """Un proveedor desconocido es un error de configuración: 500 y no se guarda nada."""
     client.post("/init_user", json={"username": "ana"})
     monkeypatch.setenv(settings["llm"]["provider_env_var"], "unknown")
 
@@ -309,10 +310,10 @@ def test_ask_returns_500_when_model_provider_is_not_configured(
 def test_ask_returns_502_and_saves_nothing_when_openai_fails(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """If OpenAI fails, the API answers 502 and the history stays empty."""
+    """Si OpenAI falla, la API responde 502 y el historial queda vacío."""
 
     def failing_answer(system_prompt: str, question: str) -> str:
-        """Simulate an OpenAI failure."""
+        """Simula un fallo de OpenAI."""
         raise ChatbotServiceError("El servicio del chatbot no está disponible en este momento")
 
     monkeypatch.setattr("app.services.get_chatbot_answer", failing_answer)
@@ -329,7 +330,7 @@ def test_ask_returns_502_and_saves_nothing_when_openai_fails(
 
 @pytest.mark.usefixtures("fake_openai")
 def test_history_ignores_spaces_around_username(client: TestClient) -> None:
-    """The history of ' ana ' is the history of 'ana', as in the other endpoints."""
+    """El historial de ' ana ' es el historial de 'ana', igual que en los otros endpoints."""
     client.post("/init_user", json={"username": "ana"})
 
     response = client.get("/history/%20ana%20")
@@ -339,7 +340,7 @@ def test_history_ignores_spaces_around_username(client: TestClient) -> None:
 
 
 def test_history_is_empty_for_new_user(client: TestClient) -> None:
-    """A user who never asked anything has an empty history."""
+    """Un usuario que nunca preguntó nada tiene el historial vacío."""
     client.post("/init_user", json={"username": "ana"})
 
     response = client.get("/history/ana")
@@ -350,7 +351,7 @@ def test_history_is_empty_for_new_user(client: TestClient) -> None:
 
 @pytest.mark.usefixtures("fake_openai")
 def test_history_lists_messages_oldest_first(client: TestClient) -> None:
-    """The history keeps the order in which the questions were asked."""
+    """El historial conserva el orden en que se hicieron las preguntas."""
     client.post("/init_user", json={"username": "ana"})
     client.post("/ask", json={"username": "ana", "message": "First"})
     client.post("/ask", json={"username": "ana", "message": "Second"})
@@ -362,7 +363,7 @@ def test_history_lists_messages_oldest_first(client: TestClient) -> None:
 
 
 def test_history_rejects_unknown_user(client: TestClient) -> None:
-    """Requesting the history of a user that does not exist returns 404."""
+    """Pedir el historial de un usuario que no existe devuelve 404."""
     response = client.get("/history/nobody")
 
     assert response.status_code == 404
@@ -372,7 +373,7 @@ def test_history_rejects_unknown_user(client: TestClient) -> None:
 
 
 def test_errors_share_one_format_with_code_message_details_and_path(client: TestClient) -> None:
-    """Every error body has the same keys, so clients can handle them in one way."""
+    """Todo cuerpo de error tiene las mismas claves, para que los clientes lo traten igual."""
     response = client.get("/history/nadie")
 
     assert response.status_code == 404
@@ -387,19 +388,19 @@ def test_errors_share_one_format_with_code_message_details_and_path(client: Test
 
 
 def test_validation_errors_list_every_field_in_spanish(client: TestClient) -> None:
-    """A request with several problems reports each field with a Spanish explanation."""
+    """Una petición con varios problemas informa cada campo con una explicación en español."""
     response = client.post("/ask", json={"message": "a" * 2001})
 
     assert response.status_code == 422
     problems = {item["field"]: item for item in response.json()["error"]["details"]["errors"]}
     assert problems["username"]["problem"] == "Es obligatorio."
     assert "2000" in problems["message"]["problem"]
-    # The received value is cut so the error never repeats huge texts.
+    # El valor recibido se recorta para que el error nunca repita textos enormes.
     assert len(problems["message"]["received"]) == 100
 
 
 def test_invalid_json_body_is_reported_clearly(client: TestClient) -> None:
-    """A malformed JSON body returns 422 with an explanation of the problem."""
+    """Un cuerpo JSON mal formado devuelve 422 con una explicación del problema."""
     response = client.post(
         "/init_user", content="{username: ana,}", headers={"Content-Type": "application/json"}
     )
@@ -410,7 +411,7 @@ def test_invalid_json_body_is_reported_clearly(client: TestClient) -> None:
 
 
 def test_unknown_route_uses_the_common_error_format(client: TestClient) -> None:
-    """A route that does not exist returns 404 ROUTE_NOT_FOUND."""
+    """Una ruta que no existe devuelve 404 ROUTE_NOT_FOUND."""
     response = client.get("/no-existe")
 
     assert response.status_code == 404
@@ -418,7 +419,7 @@ def test_unknown_route_uses_the_common_error_format(client: TestClient) -> None:
 
 
 def test_wrong_method_returns_405_and_keeps_the_allow_header(client: TestClient) -> None:
-    """GET on a POST-only route returns 405 and tells which methods are valid."""
+    """GET sobre una ruta solo POST devuelve 405 e indica qué métodos son válidos."""
     response = client.get("/ask")
 
     assert response.status_code == 405
@@ -429,15 +430,15 @@ def test_wrong_method_returns_405_and_keeps_the_allow_header(client: TestClient)
 def test_unexpected_error_returns_500_without_internal_details(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A bug nobody foresaw returns 500 INTERNAL_ERROR; the traceback stays in the log."""
+    """Un error que nadie previó devuelve 500 INTERNAL_ERROR; el traceback queda en el log."""
 
     def broken_answer(system_prompt: str, question: str) -> str:
-        """Simulate an unforeseen programming error."""
+        """Simula un error de programación imprevisto."""
         raise RuntimeError("secret internal detail")
 
     monkeypatch.setattr("app.services.get_chatbot_answer", broken_answer)
-    # Without this option the test client would re-raise the error instead of
-    # returning the 500 response, as a real server does.
+    # Sin esta opción el cliente de pruebas volvería a lanzar el error en lugar de
+    # devolver la respuesta 500, como hace un servidor real.
     safe_client = TestClient(client.app, raise_server_exceptions=False)
     safe_client.post("/init_user", json={"username": "ana"})
 
@@ -453,18 +454,18 @@ def test_unexpected_error_returns_500_without_internal_details(
 def test_provider_rate_limit_reaches_the_client_as_503(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A provider quota error travels through every layer as 503 PROVIDER_RATE_LIMITED."""
+    """Un error de cuota del proveedor atraviesa todas las capas como 503 PROVIDER_RATE_LIMITED."""
 
     class RateLimitedClient:
-        """Stands in for the OpenAI client and always answers 429."""
+        """Reemplaza al cliente de OpenAI y siempre responde 429."""
 
         def __init__(self, **kwargs: object) -> None:
-            """Accept the client options and prepare a failing create()."""
+            """Acepta las opciones del cliente y prepara un create() que falla."""
             request = httpx2.Request("POST", "https://provider.test/chat/completions")
             response = httpx2.Response(429, request=request)
 
             def create(**create_kwargs: object) -> object:
-                """Fail as a provider whose quota is exhausted."""
+                """Falla como un proveedor cuya cuota está agotada."""
                 raise RateLimitError("quota exceeded", response=response, body=None)
 
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))

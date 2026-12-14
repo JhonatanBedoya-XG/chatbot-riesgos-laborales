@@ -1,7 +1,7 @@
-"""Database tables of the application, defined as SQLModel classes.
+"""Tablas de la base de datos de la aplicación, definidas como clases SQLModel.
 
-Each class with ``table=True`` becomes a table in SQLite, and each attribute
-becomes a column.
+Cada clase con ``table=True`` se convierte en una tabla de SQLite y cada
+atributo se convierte en una columna.
 """
 
 from typing import Optional
@@ -10,32 +10,32 @@ from sqlmodel import Field, SQLModel
 
 
 class User(SQLModel, table=True):
-    """A chatbot user and the role the chatbot plays for them.
+    """Un usuario del chatbot y el rol que el chatbot adopta para él.
 
     Attributes:
-        id (Optional[int]): Primary key, assigned by the database on insert.
-        username (str): Unique name that identifies the user.
-        role (str): Name of the chatbot role, a key of ``chatbot.roles`` in config.yaml.
+        id (Optional[int]): Clave primaria, asignada por la base de datos al insertar.
+        username (str): Nombre único que identifica al usuario.
+        role (str): Nombre del rol del chatbot, una clave de ``chatbot.roles`` en config.yaml.
     """
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    # unique=True makes the database reject two users with the same name.
+    # unique=True hace que la base de datos rechace dos usuarios con el mismo nombre.
     username: str = Field(unique=True, index=True)
     role: str
 
 
 class Message(SQLModel, table=True):
-    """One question asked by a user and the answer the chatbot gave.
+    """Una pregunta hecha por un usuario y la respuesta que dio el chatbot.
 
     Attributes:
-        id (Optional[int]): Primary key, assigned by the database on insert.
-        username (str): Name of the user who asked the question.
-        question (str): Text the user sent.
-        response (str): Text the chatbot answered.
+        id (Optional[int]): Clave primaria, asignada por la base de datos al insertar.
+        username (str): Nombre del usuario que hizo la pregunta.
+        question (str): Texto que envió el usuario.
+        response (str): Texto con el que respondió el chatbot.
     """
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    # Indexed because the history endpoint searches messages by username.
+    # Tiene índice porque el endpoint de historial busca los mensajes por username.
     username: str = Field(index=True)
     question: str
     response: str
