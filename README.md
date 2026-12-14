@@ -21,8 +21,8 @@ Abre **http://127.0.0.1:8000/docs** para ver y probar todos los endpoints en Swa
 
 | Método | Ruta | Qué hace | Respuestas |
 |---|---|---|---|
-| `POST` | `/init_user` | Crea un usuario con un rol (por defecto `risk_expert`). | 201 creado · 400 rol inexistente · 409 usuario repetido · 422 datos inválidos |
-| `POST` | `/ask` | Envía una pregunta al chatbot con el rol del usuario, guarda la interacción y devuelve la respuesta. | 200 · 404 usuario inexistente · 422 · 500 rol sin configurar o fallo al guardar · 502 fallo del proveedor del modelo |
+| `POST` | `/init_user` | Crea un usuario con un rol (por defecto `risk_expert`). | 201 creado · 400 rol inexistente · 409 usuario repetido · 422 datos inválidos · 500 fallo al guardar |
+| `POST` | `/ask` | Envía una pregunta al chatbot con el rol del usuario, guarda la interacción y devuelve la respuesta. | 200 · 404 usuario inexistente · 422 · 500 rol, proveedor o API key sin configurar, o fallo al guardar · 502 fallo del proveedor del modelo |
 | `GET` | `/history/{username}` | Devuelve todas las preguntas y respuestas del usuario, de la más antigua a la más reciente. | 200 · 404 usuario inexistente |
 | `GET` | `/health` | Estado del servicio y de la conexión con la base de datos. | 200 conectado · 503 base de datos no disponible |
 
@@ -44,7 +44,7 @@ curl http://127.0.0.1:8000/health
 
 Para añadir un rol nuevo, agrega una entrada en `chatbot.roles` de `config.yaml` con su instrucción de sistema.
 
-> Sin key la app funciona y `/ask` responde 502 con un mensaje claro. Las pruebas no necesitan key.
+> Sin key la app funciona y `/ask` responde 500 con un mensaje que indica qué variable falta. Las pruebas no necesitan key.
 
 ### Proveedor del modelo
 
@@ -60,7 +60,7 @@ Después de cambiar `.env`, reinicia uvicorn. La URL y el modelo de cada proveed
 ## Pruebas y calidad
 
 ```bash
-python -m pytest -v      # 36 pruebas; usan una BD en memoria y un OpenAI simulado
+python -m pytest -v      # 38 pruebas; usan una BD en memoria y un OpenAI simulado
 pyright                  # verificación estática de tipos (configurada en pyrightconfig.json)
 ```
 
@@ -98,8 +98,8 @@ config.yaml            # Configuración comentada
 | Decisión | Por qué |
 |---|---|
 | Capas `routes` → `services` → `models` | Cada capa tiene una responsabilidad: los controladores hablan HTTP, los servicios aplican las reglas de negocio y no dependen de HTTP, así que se pueden probar y reutilizar. |
-| Errores propios traducidos en la ruta | El servicio lanza `UserNotFoundError`, `ChatbotServiceError`, etc., y la ruta los convierte en 404, 502… en un único lugar visible. |
-| Proveedor aislado en `openai_client.py` | Cambiar de proveedor (OpenAI o Gemini) es solo configuración, y simularlo en pruebas implica reemplazar una sola función. Sus errores se registran en el log y el cliente recibe un 502 con un mensaje claro. |
+| Errores propios traducidos en la ruta | El servicio lanza `UserNotFoundError`, `ChatbotServiceError`, etc., y la ruta los convierte en 404, 500, 502… en un único lugar visible. Un error de configuración del servidor (rol, proveedor o key) es 500; un fallo del proveedor externo es 502. |
+| Proveedor aislado en `openai_client.py` | Cambiar de proveedor (OpenAI o Gemini) es solo configuración, y simularlo en pruebas implica reemplazar una sola función. Sus errores se registran en el log y el cliente recibe un mensaje claro. |
 | Chat Completions con rol `system` | El rol del usuario (definido en `config.yaml`) se envía como instrucción de sistema antes de su pregunta. |
 | `username` único | Evita historiales ambiguos. La BD tiene una restricción `unique` como respaldo ante peticiones simultáneas. |
 | Endpoints síncronos (`def`) | Código más simple; FastAPI los ejecuta en un pool de hilos, así que no bloquean el servidor. |

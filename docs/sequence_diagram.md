@@ -27,13 +27,19 @@ sequenceDiagram
         DB-->>Service: User (con su rol)
         Note over Service: Obtiene el system prompt<br/>del rol en config.yaml
         Service->>AI: get_chatbot_answer(system_prompt, question)
-        AI->>OpenAI: chat.completions.create(system + user)
-        alt OpenAI falla o falta la API key
+        alt Falta la API key o el proveedor no está configurado
+            Note over AI: Se detecta antes de llamar al proveedor
+            AI-->>Service: ChatbotConfigError
+            Service-->>API: ChatbotConfigError
+            API-->>Client: 500 Internal Server Error (no se guarda nada)
+        else El proveedor falla
+            AI->>OpenAI: chat.completions.create(system + user)
             OpenAI-->>AI: error
             AI-->>Service: ChatbotServiceError
             Service-->>API: ChatbotServiceError
             API-->>Client: 502 Bad Gateway (no se guarda nada)
-        else OpenAI responde
+        else El proveedor responde
+            AI->>OpenAI: chat.completions.create(system + user)
             OpenAI-->>AI: respuesta
             AI-->>Service: texto de la respuesta
             Service->>DB: INSERT message (username, question, response)

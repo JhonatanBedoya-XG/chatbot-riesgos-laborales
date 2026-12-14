@@ -122,6 +122,34 @@ def test_surrounding_spaces_in_username_are_ignored(client: TestClient) -> None:
     assert ask_response.json()["username"] == "ana"
 
 
+def test_init_user_returns_500_and_rolls_back_when_database_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A database failure other than a duplicate returns 500 and rolls back."""
+    rollback_calls: list[bool] = []
+    real_rollback = Session.rollback
+
+    def failing_commit(self: Session) -> None:
+        """Simulate a database that accepts the insert but fails to commit it."""
+        self.flush()
+        raise OperationalError("COMMIT", {}, Exception("database is locked"))
+
+    def recording_rollback(self: Session) -> None:
+        """Remember that the service rolled back, then really roll back."""
+        rollback_calls.append(True)
+        real_rollback(self)
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    monkeypatch.setattr(Session, "rollback", recording_rollback)
+    response = client.post("/init_user", json={"username": "ana"})
+    monkeypatch.undo()
+
+    assert response.status_code == 500
+    assert "guardar" in response.json()["detail"]
+    assert rollback_calls == [True]
+    assert client.get("/history/ana").status_code == 404
+
+
 # ---------- /ask ----------
 
 
@@ -233,6 +261,20 @@ def test_ask_returns_500_and_saves_nothing_when_database_fails(
     assert response.status_code == 500
     assert "guardar" in response.json()["detail"]
     assert rollback_calls == [True]
+    assert client.get("/history/ana").json()["messages"] == []
+
+
+def test_ask_returns_500_when_model_provider_is_not_configured(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unknown provider is a server configuration error: 500, nothing saved."""
+    client.post("/init_user", json={"username": "ana"})
+    monkeypatch.setenv(settings["llm"]["provider_env_var"], "unknown")
+
+    response = client.post("/ask", json={"username": "ana", "message": "Hello"})
+
+    assert response.status_code == 500
+    assert "no está configurado" in response.json()["detail"]
     assert client.get("/history/ana").json()["messages"] == []
 
 

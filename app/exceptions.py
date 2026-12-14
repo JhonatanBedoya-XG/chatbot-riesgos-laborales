@@ -18,7 +18,11 @@ class UserNotFoundError(Exception):
 
 
 class ChatbotServiceError(Exception):
-    """Raised when the answer cannot be obtained from OpenAI."""
+    """Raised when the model provider fails or returns an unusable answer."""
+
+
+class ChatbotConfigError(Exception):
+    """Raised when the model provider or its API key is not configured on the server."""
 
 
 class StorageError(Exception):

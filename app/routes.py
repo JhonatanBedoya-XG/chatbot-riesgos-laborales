@@ -9,6 +9,7 @@ from sqlmodel import Session
 
 from app.database import get_session, is_database_connected
 from app.exceptions import (
+    ChatbotConfigError,
     ChatbotServiceError,
     InvalidRoleError,
     StorageError,
@@ -42,6 +43,7 @@ router = APIRouter()
     responses={
         400: {"description": "El rol no existe"},
         409: {"description": "El nombre de usuario ya está en uso"},
+        500: {"description": "No se pudo guardar el usuario"},
     },
 )
 def init_user(
@@ -59,7 +61,8 @@ def init_user(
         InitUserResponse: Confirmation with the saved username and role.
 
     Raises:
-        HTTPException: 400 if the role does not exist, 409 if the user exists.
+        HTTPException: 400 if the role does not exist, 409 if the user exists,
+            500 if the user cannot be saved.
     """
     try:
         user = create_user(session, request.username, request.role)
@@ -67,6 +70,8 @@ def init_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
     except UserAlreadyExistsError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
+    except StorageError as error:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
 
     return InitUserResponse(
         message="Usuario creado correctamente", username=user.username, role=user.role
@@ -84,8 +89,8 @@ def init_user(
     ),
     responses={
         404: {"description": "El usuario no existe"},
-        500: {"description": "El rol del usuario ya no está configurado o no se pudo guardar"},
-        502: {"description": "OpenAI no pudo responder"},
+        500: {"description": "Rol, proveedor o API key sin configurar, o no se pudo guardar"},
+        502: {"description": "El proveedor del modelo no pudo responder"},
     },
 )
 def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResponse:
@@ -102,15 +107,15 @@ def ask(request: AskRequest, session: Session = Depends(get_session)) -> AskResp
         AskResponse: The question and the chatbot answer.
 
     Raises:
-        HTTPException: 404 if the user does not exist, 500 if the user's
-            role is no longer configured or the exchange cannot be saved,
-            502 if OpenAI fails.
+        HTTPException: 404 if the user does not exist; 500 if the user's
+            role, the model provider or its API key is not configured, or
+            the exchange cannot be saved; 502 if the provider fails.
     """
     try:
         message = ask_chatbot(session, request.username, request.message)
     except UserNotFoundError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
-    except InvalidRoleError as error:
+    except (InvalidRoleError, ChatbotConfigError) as error:
         # The request is fine; the server configuration is not, hence 500.
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error))
     except ChatbotServiceError as error:

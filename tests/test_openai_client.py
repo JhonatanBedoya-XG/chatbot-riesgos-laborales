@@ -8,7 +8,7 @@ import pytest
 from openai import OpenAIError
 
 from app.config_loader import settings
-from app.exceptions import ChatbotServiceError
+from app.exceptions import ChatbotConfigError, ChatbotServiceError
 from app.openai_client import get_chatbot_answer
 
 PROVIDER_ENV_VAR: str = settings["llm"]["provider_env_var"]
@@ -57,11 +57,11 @@ def build_fake_client(
     return FakeClient
 
 
-def test_missing_api_key_raises_chatbot_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without OPENAI_API_KEY the client fails with a clear error."""
+def test_missing_api_key_raises_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without OPENAI_API_KEY the client fails with a clear configuration error."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    with pytest.raises(ChatbotServiceError, match="API key"):
+    with pytest.raises(ChatbotConfigError, match="API key"):
         get_chatbot_answer("You are an expert.", "Hello")
 
 
@@ -181,9 +181,9 @@ def test_default_provider_is_used_when_none_is_selected(monkeypatch: pytest.Monk
     assert client_options["base_url"] == settings["llm"]["providers"][default]["base_url"]
 
 
-def test_unknown_provider_raises_chatbot_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unknown_provider_raises_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """Selecting a provider that config.yaml does not define fails with a clear error."""
     monkeypatch.setenv(PROVIDER_ENV_VAR, "unknown")
 
-    with pytest.raises(ChatbotServiceError, match="no está configurado"):
+    with pytest.raises(ChatbotConfigError, match="no está configurado"):
         get_chatbot_answer("You are an expert.", "Hello")
